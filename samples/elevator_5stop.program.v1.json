@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "scanMs": 100,
+  "meta": {
+    "name": "Elevator 5-stop (subset)",
+    "sourceLad": "samples/elevator_5stop.lad",
+    "ioMap": "samples/elevator_5stop.io-map.json",
+    "coverage": "Sections 1–2 and floor indicators only: E-stop latch/lamp/reset, motor/dir outputs cleared on E-stop, AT_ANY_FLOOR, in-car floor lamps. No timers, CMP, MOVE, calls, or door/motor run logic."
+  },
+  "rungs": [
+    {
+      "id": "RUNG_001",
+      "coilType": "set",
+      "output": "M0_0",
+      "comment": "Latch E_STOP_ACT: NC I0_0 (stop when input 0) OR seal M0_0",
+      "branches": [
+        { "contacts": [{ "address": "I0_0", "nc": true }] },
+        { "contacts": [{ "address": "M0_0", "nc": false }] }
+      ]
+    },
+    {
+      "id": "RUNG_002",
+      "output": "Q0_3",
+      "comment": "E-stop lamp",
+      "branches": [{ "contacts": [{ "address": "M0_0", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_003a",
+      "coilType": "reset",
+      "output": "Q0_0",
+      "comment": "Cut MOTOR_UP on E-stop",
+      "branches": [{ "contacts": [{ "address": "M0_0", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_003b",
+      "coilType": "reset",
+      "output": "Q0_1",
+      "comment": "Cut MOTOR_DOWN on E-stop",
+      "branches": [{ "contacts": [{ "address": "M0_0", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_003c",
+      "coilType": "reset",
+      "output": "M0_1",
+      "comment": "Clear GOING_UP (placeholder bit)",
+      "branches": [{ "contacts": [{ "address": "M0_0", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_003d",
+      "coilType": "reset",
+      "output": "M0_2",
+      "comment": "Clear GOING_DOWN (placeholder bit)",
+      "branches": [{ "contacts": [{ "address": "M0_0", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_004",
+      "coilType": "reset",
+      "output": "M0_0",
+      "comment": "Reset E-stop latch: E_STOP OK and reset button",
+      "branches": [
+        {
+          "contacts": [
+            { "address": "I0_0", "nc": false },
+            { "address": "I3_0", "nc": false }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "RUNG_015",
+      "output": "M3_5",
+      "comment": "AT_ANY_FLOOR",
+      "branches": [
+        { "contacts": [{ "address": "I0_1", "nc": false }] },
+        { "contacts": [{ "address": "I0_2", "nc": false }] },
+        { "contacts": [{ "address": "I0_3", "nc": false }] },
+        { "contacts": [{ "address": "I0_4", "nc": false }] },
+        { "contacts": [{ "address": "I0_5", "nc": false }] }
+      ]
+    },
+    {
+      "id": "RUNG_140",
+      "output": "Q1_0",
+      "comment": "IND_FLOOR_1",
+      "branches": [{ "contacts": [{ "address": "I0_1", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_141",
+      "output": "Q1_1",
+      "comment": "IND_FLOOR_2",
+      "branches": [{ "contacts": [{ "address": "I0_2", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_142",
+      "output": "Q1_2",
+      "comment": "IND_FLOOR_3",
+      "branches": [{ "contacts": [{ "address": "I0_3", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_143",
+      "output": "Q1_3",
+      "comment": "IND_FLOOR_4",
+      "branches": [{ "contacts": [{ "address": "I0_4", "nc": false }] }]
+    },
+    {
+      "id": "RUNG_144",
+      "output": "Q1_4",
+      "comment": "IND_FLOOR_5",
+      "branches": [{ "contacts": [{ "address": "I0_5", "nc": false }] }]
+    }
+  ]
+}

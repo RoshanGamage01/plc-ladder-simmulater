@@ -1,0 +1,43 @@
+{
+  "title": "5-stop elevator I/O map",
+  "sourceLad": "samples/elevator_5stop.lad",
+  "note": "Addresses use simulator form I0_0 (IEC I0.0). Timers/CMP/MOVE from the .lad are not executed by the engine v1 subset.",
+  "inputs": [
+    { "tag": "E_STOP", "address": "I0_0", "description": "Emergency stop OK (1 = normal, 0 = pressed)" },
+    { "tag": "AT_FLOOR_1", "address": "I0_1", "description": "Car at floor 1" },
+    { "tag": "AT_FLOOR_2", "address": "I0_2", "description": "Car at floor 2" },
+    { "tag": "AT_FLOOR_3", "address": "I0_3", "description": "Car at floor 3" },
+    { "tag": "AT_FLOOR_4", "address": "I0_4", "description": "Car at floor 4" },
+    { "tag": "AT_FLOOR_5", "address": "I0_5", "description": "Car at floor 5" },
+    { "tag": "DOOR_CLOSED", "address": "I0_6", "description": "Door fully closed" },
+    { "tag": "UP_CALL_1", "address": "I1_0", "description": "Hall UP call floor 1" },
+    { "tag": "UP_CALL_2", "address": "I1_1", "description": "Hall UP call floor 2" },
+    { "tag": "UP_CALL_3", "address": "I1_2", "description": "Hall UP call floor 3" },
+    { "tag": "UP_CALL_4", "address": "I1_3", "description": "Hall UP call floor 4" },
+    { "tag": "DOWN_CALL_2", "address": "I1_4", "description": "Hall DOWN call floor 2" },
+    { "tag": "DOWN_CALL_3", "address": "I1_5", "description": "Hall DOWN call floor 3" },
+    { "tag": "DOWN_CALL_4", "address": "I1_6", "description": "Hall DOWN call floor 4" },
+    { "tag": "DOWN_CALL_5", "address": "I1_7", "description": "Hall DOWN call floor 5" },
+    { "tag": "CAR_CALL_1", "address": "I2_0", "description": "Car call floor 1" },
+    { "tag": "CAR_CALL_2", "address": "I2_1", "description": "Car call floor 2" },
+    { "tag": "CAR_CALL_3", "address": "I2_2", "description": "Car call floor 3" },
+    { "tag": "CAR_CALL_4", "address": "I2_3", "description": "Car call floor 4" },
+    { "tag": "CAR_CALL_5", "address": "I2_4", "description": "Car call floor 5" },
+    { "tag": "E_STOP_RESET", "address": "I3_0", "description": "Panel reset after E-stop (with E_STOP OK)" }
+  ],
+  "outputs": [
+    { "tag": "MOTOR_UP", "address": "Q0_0", "description": "Motor up contactor" },
+    { "tag": "MOTOR_DOWN", "address": "Q0_1", "description": "Motor down contactor" },
+    { "tag": "DOOR_OPEN", "address": "Q0_2", "description": "Door open" },
+    { "tag": "E_STOP_LAMP", "address": "Q0_3", "description": "E-stop lamp" },
+    { "tag": "IND_FLOOR_1", "address": "Q1_0", "description": "Indicator floor 1" },
+    { "tag": "IND_FLOOR_2", "address": "Q1_1", "description": "Indicator floor 2" },
+    { "tag": "IND_FLOOR_3", "address": "Q1_2", "description": "Indicator floor 3" },
+    { "tag": "IND_FLOOR_4", "address": "Q1_3", "description": "Indicator floor 4" },
+    { "tag": "IND_FLOOR_5", "address": "Q1_4", "description": "Indicator floor 5" }
+  ],
+  "memory": [
+    { "tag": "E_STOP_ACT", "address": "M0_0", "description": "E-stop latched" },
+    { "tag": "AT_ANY_FLOOR", "address": "M3_5", "description": "OR of floor sensors (subset)" }
+  ]
+}

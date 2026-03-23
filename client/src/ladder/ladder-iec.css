@@ -1,0 +1,40 @@
+.ladder-rung-svg {
+  display: block;
+  color: var(--ds-fg);
+  background: var(--ds-bg);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-border);
+}
+
+.ladder-iec-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-4);
+}
+
+.ladder-iec-rung {
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  overflow: hidden;
+  background: var(--ds-bg-elevated);
+}
+
+.ladder-iec-rung__head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-3);
+  align-items: baseline;
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-bottom: 1px solid var(--ds-border);
+  font-size: var(--ds-text-sm);
+}
+
+.ladder-iec-rung__id {
+  font-family: var(--ds-font-mono);
+  font-weight: 700;
+  color: var(--ds-accent-hover);
+}
+
+.ladder-iec-rung__comment {
+  color: var(--ds-fg-muted);
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://plc-simulator.local/schema/program.v1.json",
+  "title": "PLC Simulator program (v1)",
+  "type": "object",
+  "required": ["scanMs", "rungs"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "scanMs": {
+      "type": "number",
+      "minimum": 20,
+      "maximum": 2000
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "rungs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/rung" }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "address": {
+      "type": "string",
+      "minLength": 2,
+      "description": "e.g. I0, Q1_4, M0_0 (dots normalized to underscore in the engine)"
+    },
+    "contact": {
+      "type": "object",
+      "required": ["address"],
+      "properties": {
+        "address": { "$ref": "#/$defs/address" },
+        "nc": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "branch": {
+      "type": "object",
+      "required": ["contacts"],
+      "properties": {
+        "contacts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/contact" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "rung": {
+      "type": "object",
+      "required": ["output"],
+      "properties": {
+        "id": { "type": "string" },
+        "comment": { "type": "string" },
+        "coilType": {
+          "type": "string",
+          "enum": ["out", "set", "reset"],
+          "default": "out"
+        },
+        "output": { "$ref": "#/$defs/address" },
+        "contacts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/contact" }
+        },
+        "branches": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/branch" }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

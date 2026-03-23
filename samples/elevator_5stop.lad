@@ -1,0 +1,928 @@
+; =============================================================================
+;  5-STOP ELEVATOR PLC LADDER LOGIC PROGRAM
+;  IEC 61131-3 Compatible | Ladder Diagram (LD)
+; =============================================================================
+;
+;  SYSTEM OVERVIEW
+;  ---------------
+;  - 5 floors (Floor 1 = Ground, Floor 5 = Top)
+;  - Hall UP   call buttons : Floors 1-4  (no UP   on top floor)
+;  - Hall DOWN call buttons : Floors 2-5  (no DOWN on ground floor)
+;  - Car  call buttons      : Floors 1-5  (inside cabin)
+;  - Floor sensors (proximity / magnetic): AT_FLOOR_1 .. AT_FLOOR_5
+;  - Emergency stop pushbutton (hardwired NC + software NC bit)
+;  - Motor contactor: MOTOR_UP / MOTOR_DOWN (interlocked)
+;  - Door: DOOR_OPEN output, DOOR_CLOSED input sensor
+;
+; =============================================================================
+;  I/O  VARIABLE LIST
+; =============================================================================
+;
+;  --- DIGITAL INPUTS ---
+;  Tag              Address   Description
+;  E_STOP           I0.0      Emergency Stop pushbutton (Normally CLOSED wiring)
+;                             PLC sees  1 = normal,  0 = emergency activated
+;  AT_FLOOR_1       I0.1      Proximity sensor – car at Floor 1
+;  AT_FLOOR_2       I0.2      Proximity sensor – car at Floor 2
+;  AT_FLOOR_3       I0.3      Proximity sensor – car at Floor 3
+;  AT_FLOOR_4       I0.4      Proximity sensor – car at Floor 4
+;  AT_FLOOR_5       I0.5      Proximity sensor – car at Floor 5
+;  DOOR_CLOSED      I0.6      Door fully closed micro-switch (1 = closed)
+;  UP_CALL_1        I1.0      Hall UP   call button – Floor 1
+;  UP_CALL_2        I1.1      Hall UP   call button – Floor 2
+;  UP_CALL_3        I1.2      Hall UP   call button – Floor 3
+;  UP_CALL_4        I1.3      Hall UP   call button – Floor 4
+;  DOWN_CALL_2      I1.4      Hall DOWN call button – Floor 2
+;  DOWN_CALL_3      I1.5      Hall DOWN call button – Floor 3
+;  DOWN_CALL_4      I1.6      Hall DOWN call button – Floor 4
+;  DOWN_CALL_5      I1.7      Hall DOWN call button – Floor 5
+;  CAR_CALL_1       I2.0      Car panel button – Floor 1
+;  CAR_CALL_2       I2.1      Car panel button – Floor 2
+;  CAR_CALL_3       I2.2      Car panel button – Floor 3
+;  CAR_CALL_4       I2.3      Car panel button – Floor 4
+;  CAR_CALL_5       I2.4      Car panel button – Floor 5
+;
+;  --- DIGITAL OUTPUTS ---
+;  MOTOR_UP         Q0.0      Motor contactor – upward travel
+;  MOTOR_DOWN       Q0.1      Motor contactor – downward travel
+;  DOOR_OPEN        Q0.2      Door open solenoid / motor
+;  E_STOP_LAMP      Q0.3      Emergency indicator lamp (on panel)
+;  IND_FLOOR_1      Q1.0      Floor 1 position indicator (in car)
+;  IND_FLOOR_2      Q1.1      Floor 2 position indicator
+;  IND_FLOOR_3      Q1.2      Floor 3 position indicator
+;  IND_FLOOR_4      Q1.3      Floor 4 position indicator
+;  IND_FLOOR_5      Q1.4      Floor 5 position indicator
+;
+;  --- INTERNAL MEMORY BITS (Markers / %M) ---
+;  E_STOP_ACT       M0.0      Emergency stop active (latched)
+;  GOING_UP         M0.1      Direction flag – moving up
+;  GOING_DOWN       M0.2      Direction flag – moving down
+;  DOOR_TIMER_EN    M0.3      Door open timer enable
+;  CALL_UP_1        M1.0      Registered UP call – Floor 1  (latched)
+;  CALL_UP_2        M1.1      Registered UP call – Floor 2
+;  CALL_UP_3        M1.2      Registered UP call – Floor 3
+;  CALL_UP_4        M1.3      Registered UP call – Floor 4
+;  CALL_DN_2        M1.4      Registered DOWN call – Floor 2
+;  CALL_DN_3        M1.5      Registered DOWN call – Floor 3
+;  CALL_DN_4        M1.6      Registered DOWN call – Floor 4
+;  CALL_DN_5        M1.7      Registered DOWN call – Floor 5
+;  CALL_CAR_1       M2.0      Registered CAR call – Floor 1
+;  CALL_CAR_2       M2.1      Registered CAR call – Floor 2
+;  CALL_CAR_3       M2.2      Registered CAR call – Floor 3
+;  CALL_CAR_4       M2.3      Registered CAR call – Floor 4
+;  CALL_CAR_5       M2.4      Registered CAR call – Floor 5
+;  PENDING_ABOVE    M3.0      Any pending call above current floor
+;  PENDING_BELOW    M3.1      Any pending call below current floor
+;  STOP_HERE        M3.2      Stop at current floor (call matches position+dir)
+;  ANY_CALL         M3.3      Any call pending at all
+;
+;  --- TIMERS ---
+;  DOOR_TMR         T1        Door open dwell timer  (PT = 3 s)
+;  E_STOP_DLY       T2        Short delay before E-stop resets outputs (PT = 0.5 s)
+;
+; =============================================================================
+;  LEGEND – ASCII LADDER SYMBOLS
+; =============================================================================
+;
+;   --[ ]--   Normally Open  (NO) contact
+;   --[/]--   Normally Closed (NC) contact
+;   --( )--   Output coil
+;   --(S)--   SET   coil (latch on)
+;   --(R)--   RESET coil (latch off)
+;   --[P]--   Positive edge (one-shot)  contact
+;   --( E)--  Emergency / hardwired coil note
+;   --|       Branch open
+;   +--       Branch junction
+;   T1/IN     Timer input
+;   T1/Q      Timer done bit
+;
+; =============================================================================
+;  PROGRAM ORGANISATION  (executed top-to-bottom every scan)
+; =============================================================================
+;
+;  SECTION 1 : Emergency Stop          (Rungs 001 – 005)
+;  SECTION 2 : Floor Position Tracking (Rungs 010 – 015)
+;  SECTION 3 : Call Registration       (Rungs 020 – 044)
+;  SECTION 4 : Pending-call Flags      (Rungs 050 – 057)
+;  SECTION 5 : Direction Logic         (Rungs 060 – 065)
+;  SECTION 6 : Stop-Here Logic         (Rungs 070 – 080)
+;  SECTION 7 : Motor Control           (Rungs 090 – 095)
+;  SECTION 8 : Door Control            (Rungs 100 – 107)
+;  SECTION 9 : Call Reset              (Rungs 110 – 130)
+;  SECTION 10: Indicators & Lamps      (Rungs 140 – 150)
+;
+; =============================================================================
+
+
+; =============================================================================
+;  SECTION 1 – EMERGENCY STOP
+; =============================================================================
+;
+;  NOTE: E_STOP is wired as Normally Closed.  When the button is pressed the
+;  hardwired NC circuit opens, cutting power to the safety relay.  The PLC
+;  input I0.0 falls to 0.  The rungs below also implement a SOFTWARE latch
+;  so that after power is restored the operator must issue a RESET before
+;  the elevator runs again.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 001 – Latch E_STOP_ACT when input drops (NC contact used as NO here,
+;            because hardware already inverted: I0.0 = 0 means STOP pressed)
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[/  I0.0  ]--+----------------------------------------------( S  M0.0 )--+
+;   |  E_STOP input  |                                   E_STOP_ACT SET          |
+;   +--[   M0.0  ]--+                                                             |
+;      E_STOP_ACT                                                                 |
+;   |                                                               |
+;
+; [/  I0.0 ] = NC contact on PLC input (detects when E_STOP circuit opens)
+; Parallel branch [M0.0] keeps latch held even after input bounces back.
+
+RUNG_001:
+    L+
+    | [/I0.0]--+--[         ]--(S M0.0)
+    | E_STOP   |
+    +--[M0.0]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 002 – Illuminate Emergency Lamp while E_STOP_ACT is set
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[ M0.0 ]----------------------------------------------------( Q0.3 )----+
+;      E_STOP_ACT                                         E_STOP_LAMP           |
+;   |                                                               |
+
+RUNG_002:
+    L+
+    | [M0.0]--( Q0.3 )
+    | E_STOP_ACT  E_STOP_LAMP
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 003 – Immediate forced RESET of Motor outputs while E_STOP active
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[ M0.0 ]----------------------------------------------------( R  Q0.0 )--+
+;      E_STOP_ACT                                          MOTOR_UP RESET        |
+;   |                                                               |
+;   +--[ M0.0 ]----------------------------------------------------( R  Q0.1 )--+
+;      E_STOP_ACT                                        MOTOR_DOWN RESET        |
+;   |                                                               |
+;   +--[ M0.0 ]----------------------------------------------------( R  M0.1 )--+
+;      E_STOP_ACT                                          GOING_UP RESET        |
+;   |                                                               |
+;   +--[ M0.0 ]----------------------------------------------------( R  M0.2 )--+
+;      E_STOP_ACT                                        GOING_DOWN RESET        |
+;   |                                                               |
+
+RUNG_003:
+    L+
+    | [M0.0]--( R Q0.0 )   ; MOTOR_UP  off
+    | [M0.0]--( R Q0.1 )   ; MOTOR_DOWN off
+    | [M0.0]--( R M0.1 )   ; GOING_UP  off
+    | [M0.0]--( R M0.2 )   ; GOING_DOWN off
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 004 – E_STOP RESET condition
+;            Operator must: restore E_STOP (I0.0 = 1) AND press RESET (I3.0)
+;            RESET pushbutton (I3.0) must be added to hardware panel.
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[ I0.0 ]--[ I3.0 ]------------------------------------------( R  M0.0 )--+
+;      E_STOP ok  RESET btn                               E_STOP_ACT RESET        |
+;   |                                                               |
+
+RUNG_004:
+    L+
+    | [I0.0]--[I3.0]--( R M0.0 )
+    |  E_STOP  RESET    E_STOP_ACT RESET
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 005 – Global safety interlock: every subsequent rung uses [/ M0.0]
+;            (shown in each rung where applicable for clarity)
+; ──────────────────────────────────────────────────────────────────────────────
+;  * The NC contact [/ M0.0] at the start of every motor / door rung ensures
+;    that even if the latched bit is cleared between scans, outputs cannot
+;    energise until the latch truly clears.
+;
+;  No physical rung here – enforced structurally in SECTION 7 & 8.
+
+
+; =============================================================================
+;  SECTION 2 – FLOOR POSITION TRACKING
+; =============================================================================
+;
+;  When a floor sensor fires, update the floor position integer FLOOR_POS.
+;  This uses MOVE blocks (function blocks) inside a rung.
+;  FLOOR_POS is an integer word MW10 (range 1-5).
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 010 – Set FLOOR_POS = 1 when AT_FLOOR_1 sensor active
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[ I0.1 ]--+-----[MOVE IN:1 → MW10]---------------------------+
+;      AT_FLOOR_1|
+;   |                                                               |
+
+RUNG_010:
+    L+
+    | [I0.1]--[MOVE 1 -> MW10]
+    |  AT_FLOOR_1
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 011 – Set FLOOR_POS = 2
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_011:
+    L+
+    | [I0.2]--[MOVE 2 -> MW10]
+    |  AT_FLOOR_2
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 012 – Set FLOOR_POS = 3
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_012:
+    L+
+    | [I0.3]--[MOVE 3 -> MW10]
+    |  AT_FLOOR_3
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 013 – Set FLOOR_POS = 4
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_013:
+    L+
+    | [I0.4]--[MOVE 4 -> MW10]
+    |  AT_FLOOR_4
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 014 – Set FLOOR_POS = 5
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_014:
+    L+
+    | [I0.5]--[MOVE 5 -> MW10]
+    |  AT_FLOOR_5
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 015 – Derive AT_ANY_FLOOR (OR of all sensors) for use in door logic
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ I0.1 ]--+
+;   +--[ I0.2 ]--+
+;   +--[ I0.3 ]--+---( M3.5 )    ; AT_ANY_FLOOR
+;   +--[ I0.4 ]--+
+;   +--[ I0.5 ]--+
+
+RUNG_015:
+    L+
+    | [I0.1]--+
+    | [I0.2]--+
+    | [I0.3]--+--( M3.5 )    ; AT_ANY_FLOOR
+    | [I0.4]--+
+    | [I0.5]--+
+    L-
+
+
+; =============================================================================
+;  SECTION 3 – CALL REGISTRATION  (SR latch per call)
+; =============================================================================
+;
+;  Each call button sets a latch bit.  The latch is held until the elevator
+;  arrives at that floor and doors open (RESET in Section 9).
+;  Pattern:  pressing button → SET bit;  arrival + door open → RESET bit.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 020 – Register UP call Floor 1
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ I1.0 ]--+---------------------------------------------( S  M1.0 )
+;      UP_CALL_1 |                                    CALL_UP_1  SET
+;   +--[ M1.0 ]--+
+;      CALL_UP_1 (seal-in)
+
+RUNG_020:
+    L+
+    | [I1.0]--+--( S M1.0 )    ; Set CALL_UP_1
+    | [M1.0]--+                ; Seal-in (latch hold)
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 021 – Register UP call Floor 2
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_021:
+    L+
+    | [I1.1]--+--( S M1.1 )    ; Set CALL_UP_2
+    | [M1.1]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 022 – Register UP call Floor 3
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_022:
+    L+
+    | [I1.2]--+--( S M1.2 )    ; Set CALL_UP_3
+    | [M1.2]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 023 – Register UP call Floor 4
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_023:
+    L+
+    | [I1.3]--+--( S M1.3 )    ; Set CALL_UP_4
+    | [M1.3]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 024 – Register DOWN call Floor 2
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_024:
+    L+
+    | [I1.4]--+--( S M1.4 )    ; Set CALL_DN_2
+    | [M1.4]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 025 – Register DOWN call Floor 3
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_025:
+    L+
+    | [I1.5]--+--( S M1.5 )    ; Set CALL_DN_3
+    | [M1.5]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 026 – Register DOWN call Floor 4
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_026:
+    L+
+    | [I1.6]--+--( S M1.6 )    ; Set CALL_DN_4
+    | [M1.6]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 027 – Register DOWN call Floor 5
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_027:
+    L+
+    | [I1.7]--+--( S M1.7 )    ; Set CALL_DN_5
+    | [M1.7]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 030 – Register CAR call Floor 1
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_030:
+    L+
+    | [I2.0]--+--( S M2.0 )    ; Set CALL_CAR_1
+    | [M2.0]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 031 – Register CAR call Floor 2
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_031:
+    L+
+    | [I2.1]--+--( S M2.1 )    ; Set CALL_CAR_2
+    | [M2.1]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 032 – Register CAR call Floor 3
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_032:
+    L+
+    | [I2.2]--+--( S M2.2 )    ; Set CALL_CAR_3
+    | [M2.2]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 033 – Register CAR call Floor 4
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_033:
+    L+
+    | [I2.3]--+--( S M2.3 )    ; Set CALL_CAR_4
+    | [M2.3]--+
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 034 – Register CAR call Floor 5
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_034:
+    L+
+    | [I2.4]--+--( S M2.4 )    ; Set CALL_CAR_5
+    | [M2.4]--+
+    L-
+
+
+; =============================================================================
+;  SECTION 4 – PENDING-CALL SUMMARY FLAGS
+; =============================================================================
+;
+;  PENDING_ABOVE (M3.0) = any call that is above the current floor
+;  PENDING_BELOW (M3.1) = any call that is below the current floor
+;  ANY_CALL      (M3.3) = any call exists at all
+;
+;  Uses compare blocks: [CMP MW10 < floor] means call is above current pos.
+;  Notation: [CMP A < B] = contact CLOSED when A < B.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 050 – PENDING_ABOVE  (any pending call at a floor number > current)
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;  For each call bit, check if its floor > MW10 (current position).
+;
+;   Floor 2 UP call above Floor 1..1:  [M1.1][CMP MW10 < 2]--+
+;   Floor 3 UP call above Floor 1..2:  [M1.2][CMP MW10 < 3]--+
+;   ...                                                         +--( M3.0 )
+;   Floor 5 DN call above Floor 1..4:  [M1.7][CMP MW10 < 5]--+
+;   (all CAR calls above current pos)  [M2.x][CMP MW10 < x]--+
+
+RUNG_050:
+    L+
+    | [M1.1]--[CMP MW10 <  2]--+
+    | [M1.2]--[CMP MW10 <  3]--+
+    | [M1.3]--[CMP MW10 <  4]--+
+    | [M1.4]--[CMP MW10 <  2]--+     ; DOWN call F2 – still above F1
+    | [M1.5]--[CMP MW10 <  3]--+
+    | [M1.6]--[CMP MW10 <  4]--+
+    | [M1.7]--[CMP MW10 <  5]--+
+    | [M2.1]--[CMP MW10 <  2]--+
+    | [M2.2]--[CMP MW10 <  3]--+
+    | [M2.3]--[CMP MW10 <  4]--+
+    | [M2.4]--[CMP MW10 <  5]--+--( M3.0 )    ; PENDING_ABOVE
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 051 – PENDING_BELOW  (any pending call at a floor number < current)
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_051:
+    L+
+    | [M1.0]--[CMP MW10 >  1]--+     ; UP call F1 – below F2..5
+    | [M1.1]--[CMP MW10 >  2]--+
+    | [M1.2]--[CMP MW10 >  3]--+
+    | [M1.3]--[CMP MW10 >  4]--+
+    | [M1.4]--[CMP MW10 >  2]--+     ; DOWN call F2
+    | [M1.5]--[CMP MW10 >  3]--+
+    | [M1.6]--[CMP MW10 >  4]--+
+    | [M2.0]--[CMP MW10 >  1]--+
+    | [M2.1]--[CMP MW10 >  2]--+
+    | [M2.2]--[CMP MW10 >  3]--+
+    | [M2.3]--[CMP MW10 >  4]--+--( M3.1 )    ; PENDING_BELOW
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 052 – ANY_CALL  (OR of ALL registered call bits)
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_052:
+    L+
+    | [M1.0]--+
+    | [M1.1]--+
+    | [M1.2]--+
+    | [M1.3]--+
+    | [M1.4]--+
+    | [M1.5]--+
+    | [M1.6]--+
+    | [M1.7]--+
+    | [M2.0]--+
+    | [M2.1]--+
+    | [M2.2]--+
+    | [M2.3]--+
+    | [M2.4]--+--( M3.3 )    ; ANY_CALL
+    L-
+
+
+; =============================================================================
+;  SECTION 5 – DIRECTION LOGIC
+; =============================================================================
+;
+;  The elevator chooses direction using the following priority:
+;    1. Continue in current direction if there are calls in that direction.
+;    2. Reverse if no calls in current direction but calls exist the other way.
+;    3. Set direction from idle if any calls exist.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 060 – Set GOING_UP from idle or when reversing from down
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   Conditions to SET GOING_UP:
+;   a) Idle (neither going up nor down) AND calls above  AND no calls below, OR
+;   b) Was going down AND no more calls below AND calls above (reverse), OR
+;   c) Idle AND calls above (simpler: always prefer up from idle if above calls)
+;
+;   L+
+;   |                                                              L-
+;   +--[/ M0.0]--[/ M0.1]--[/ M0.2]--[ M3.0 ]--+                  |
+;   |  E_OK      not UP    not DOWN   above calls|                  |
+;   +--[/ M0.0]--[ M0.2 ]--[/ M3.1 ]--[ M3.0 ]--+--( S M0.1 )     |
+;      E_OK      going DN  no below   above calls                   |
+;   |                                                               |
+
+RUNG_060:
+    L+
+    | [/M0.0]--[/M0.1]--[/M0.2]--[ M3.0 ]--+
+    | [/M0.0]--[ M0.2]--[/M3.1]--[ M3.0 ]--+--( S M0.1 )   ; SET GOING_UP
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 061 – Set GOING_DOWN from idle or when reversing from up
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_061:
+    L+
+    | [/M0.0]--[/M0.1]--[/M0.2]--[/M3.0]--[ M3.1 ]--+
+    | [/M0.0]--[ M0.1]--[/M3.0]--[ M3.1 ]            +--( S M0.2 )   ; SET GOING_DOWN
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 062 – Clear GOING_UP when no calls above remain
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_062:
+    L+
+    | [M0.1]--[/M3.0]--( R M0.1 )    ; If going up but nothing above, clear
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 063 – Clear GOING_DOWN when no calls below remain
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_063:
+    L+
+    | [M0.2]--[/M3.1]--( R M0.2 )    ; If going down but nothing below, clear
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 064 – Clear GOING_UP if no calls at all (fully idle)
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_064:
+    L+
+    | [/M3.3]--( R M0.1 )
+    | [/M3.3]--( R M0.2 )
+    L-
+
+
+; =============================================================================
+;  SECTION 6 – STOP-HERE LOGIC  (M3.2)
+; =============================================================================
+;
+;  The car must stop at a floor if:
+;  a) CAR call registered for this floor, OR
+;  b) Going UP and UP hall call registered for this floor, OR
+;  c) Going DOWN and DOWN hall call registered for this floor, OR
+;  d) At the top/bottom floor regardless of direction (limit logic).
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 070 – STOP_HERE at Floor 1
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ I0.1 ]--[ M2.0 ]----+
+;   +--[ I0.1 ]--[ M0.1 ]--[ M1.0 ]--+--( M3.2 )   ; Floor 1
+;   +--[ I0.5 ]--[ any   ]------------+             ; Floor 5 hardstop also
+;   (similar for each floor)
+
+; Floor 1: stop if CAR_CALL_1 or (going UP and UP_CALL_1)
+;          NOTE: Floor 1 is ground – no DOWN call exists.
+;          Also: if car arrives at floor 1 while going down, always stop (bottom limit).
+RUNG_070:
+    L+
+    | [I0.1]--[M2.0]--+                          ; at F1, CAR call F1
+    | [I0.1]--[M0.1]--[M1.0]--+                  ; at F1, going UP, UP call F1
+    | [I0.1]--[M0.2]--+        +--( M3.2 )       ; at F1, going DOWN (always stop, bottom)
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 071 – STOP_HERE at Floor 2
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_071:
+    L+
+    | [I0.2]--[M2.1]--+                               ; CAR call F2
+    | [I0.2]--[M0.1]--[M1.1]--+                       ; going UP  + UP call F2
+    | [I0.2]--[M0.2]--[M1.4]--+--( M3.2 )             ; going DN  + DN call F2
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 072 – STOP_HERE at Floor 3
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_072:
+    L+
+    | [I0.3]--[M2.2]--+
+    | [I0.3]--[M0.1]--[M1.2]--+
+    | [I0.3]--[M0.2]--[M1.5]--+--( M3.2 )
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 073 – STOP_HERE at Floor 4
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_073:
+    L+
+    | [I0.4]--[M2.3]--+
+    | [I0.4]--[M0.1]--[M1.3]--+
+    | [I0.4]--[M0.2]--[M1.6]--+--( M3.2 )
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 074 – STOP_HERE at Floor 5
+; ──────────────────────────────────────────────────────────────────────────────
+;  Floor 5 is top – no UP call.  Always stop if going up (top limit).
+RUNG_074:
+    L+
+    | [I0.5]--[M2.4]--+                               ; CAR call F5
+    | [I0.5]--[M0.2]--[M1.7]--+                       ; going DN + DN call F5
+    | [I0.5]--[M0.1]--+        +--( M3.2 )            ; going UP (always stop, top limit)
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 075 – One-shot: STOP_HERE triggers DOOR_TIMER_EN  
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_075:
+    L+
+    | [P M3.2]--( S M0.3 )    ; Rising-edge of STOP_HERE → latch door timer enable
+    L-
+
+
+; =============================================================================
+;  SECTION 7 – MOTOR CONTROL  (with full interlock)
+; =============================================================================
+;
+;  Rules:
+;   - MOTOR_UP and MOTOR_DOWN are NEVER energised simultaneously (hard interlock).
+;   - Motor only runs when: E_STOP not active, door is CLOSED, car NOT at stop floor.
+;   - Motor stops when STOP_HERE flag is set (arrived at destination).
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 090 – MOTOR_UP output
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   L+                                                              L-
+;   |                                                               |
+;   +--[/ M0.0]--[ M0.1]--[ I0.6]--[/ M3.2]--[/ Q0.1]--( Q0.0 )--+
+;      E_OK      GOING_UP  DOOR    no stop   NOT DOWN   MOTOR_UP   |
+;                           CLOSED  HERE      (interlock)           |
+;   |                                                               |
+
+RUNG_090:
+    L+
+    | [/M0.0]--[M0.1]--[I0.6]--[/M3.2]--[/Q0.1]--( Q0.0 )
+    |  E_OK    GO_UP  DR_CLSD  NO_STOP  !MOT_DN    MOTOR_UP
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 091 – MOTOR_DOWN output
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[/ M0.0]--[ M0.2]--[ I0.6]--[/ M3.2]--[/ Q0.0]--( Q0.1 )--+
+;      E_OK      GOING_DN  DOOR    no stop   NOT UP    MOTOR_DOWN  |
+;                           CLOSED  HERE      (interlock)           |
+
+RUNG_091:
+    L+
+    | [/M0.0]--[M0.2]--[I0.6]--[/M3.2]--[/Q0.0]--( Q0.1 )
+    |  E_OK    GO_DN  DR_CLSD  NO_STOP  !MOT_UP    MOTOR_DOWN
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 092 – Hard interlock verification (output coil cross-check)
+;            Extra safety: energise FAULT lamp Q0.4 if both outputs read back ON
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_092:
+    L+
+    | [Q0.0]--[Q0.1]--( Q0.4 )    ; FAULT_LAMP – both motors should never be ON
+    L-
+
+
+; =============================================================================
+;  SECTION 8 – DOOR CONTROL
+; =============================================================================
+;
+;  Door sequence:
+;   1. Car arrives at floor (STOP_HERE SET → motor stops in RUNG 090/091).
+;   2. DOOR_TMR starts (3-second dwell timer).
+;   3. DOOR_OPEN coil energises while timer is running.
+;   4. When timer elapses (T1/Q = 1): DOOR_OPEN de-energises, door closes.
+;   5. Once DOOR_CLOSED sensor confirms closed, motor can run again.
+;   6. DOOR_TIMER_EN latch (M0.3) is cleared after timer done.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 100 – Start door open timer when DOOR_TIMER_EN set and at a floor
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ M0.3 ]--[ M3.5 ]--[/ M0.0]--+--[TON T1 PT:3s]--+
+;      DOOR_TMR   AT_ANY    E_OK      |                   |
+;      _EN        _FLOOR              timer input/enable  |
+
+RUNG_100:
+    L+
+    | [M0.3]--[M3.5]--[/M0.0]--[TON T1 PT:3s]
+    |  DTMR_EN  AT_FLR  E_OK     Door open timer
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 101 – DOOR_OPEN coil – energise while timer running, NOT in emergency
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ M0.3 ]--[/ T1/Q ]--[/ M0.0]--( Q0.2 )
+;      DTMR_EN   timer NOT   E_OK      DOOR_OPEN
+;                done yet
+
+RUNG_101:
+    L+
+    | [M0.3]--[/T1.Q]--[/M0.0]--( Q0.2 )
+    |  DTMR_EN  !TMR_DN  E_OK     DOOR_OPEN
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 102 – Clear DOOR_TIMER_EN latch when timer completes
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_102:
+    L+
+    | [T1.Q]--( R M0.3 )    ; Timer done → clear DOOR_TIMER_EN
+    | [T1.Q]--( R M3.2 )    ; Timer done → clear STOP_HERE
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 103 – Force door closed in emergency (cut door open output)
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_103:
+    L+
+    | [M0.0]--( R Q0.2 )    ; E_STOP active → close door output immediately
+    | [M0.0]--( R M0.3 )    ; E_STOP active → clear door timer enable
+    L-
+
+
+; =============================================================================
+;  SECTION 9 – CALL RESET
+; =============================================================================
+;
+;  When the door opens at a floor, clear all calls for that floor.
+;  Condition: DOOR_OPEN is ON AND AT_FLOOR_x sensor is ON.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 110 – Clear all Floor 1 calls when door opens at Floor 1
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;   +--[ Q0.2 ]--[ I0.1 ]--+
+;      DOOR_OPEN AT_FLOOR_1 |--( R M1.0 )  CALL_UP_1
+;                           |--( R M2.0 )  CALL_CAR_1
+
+RUNG_110:
+    L+
+    | [Q0.2]--[I0.1]--( R M1.0 )    ; Clear UP call F1
+    | [Q0.2]--[I0.1]--( R M2.0 )    ; Clear CAR call F1
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 111 – Clear Floor 2 calls  (direction-sensitive for hall calls)
+;            Clear UP call if going UP, clear DN call if going DOWN
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_111:
+    L+
+    | [Q0.2]--[I0.2]--[M0.1]--( R M1.1 )   ; Clear UP_CALL_2 when going up
+    | [Q0.2]--[I0.2]--[M0.2]--( R M1.4 )   ; Clear DN_CALL_2 when going down
+    | [Q0.2]--[I0.2]--          ( R M2.1 )  ; Clear CAR_CALL_2 always
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 112 – Clear Floor 3 calls
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_112:
+    L+
+    | [Q0.2]--[I0.3]--[M0.1]--( R M1.2 )
+    | [Q0.2]--[I0.3]--[M0.2]--( R M1.5 )
+    | [Q0.2]--[I0.3]--          ( R M2.2 )
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 113 – Clear Floor 4 calls
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_113:
+    L+
+    | [Q0.2]--[I0.4]--[M0.1]--( R M1.3 )
+    | [Q0.2]--[I0.4]--[M0.2]--( R M1.6 )
+    | [Q0.2]--[I0.4]--          ( R M2.3 )
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 114 – Clear Floor 5 calls
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_114:
+    L+
+    | [Q0.2]--[I0.5]--( R M1.7 )    ; Clear DN_CALL_5
+    | [Q0.2]--[I0.5]--( R M2.4 )    ; Clear CAR_CALL_5
+    L-
+
+
+; =============================================================================
+;  SECTION 10 – FLOOR INDICATORS  (in-car position display)
+; =============================================================================
+;
+;  Simply mirror the AT_FLOOR sensors to indicator outputs.
+;
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 140
+; ──────────────────────────────────────────────────────────────────────────────
+RUNG_140:
+    L+
+    | [I0.1]--( Q1.0 )    ; IND_FLOOR_1
+    L-
+
+RUNG_141:
+    L+
+    | [I0.2]--( Q1.1 )    ; IND_FLOOR_2
+    L-
+
+RUNG_142:
+    L+
+    | [I0.3]--( Q1.2 )    ; IND_FLOOR_3
+    L-
+
+RUNG_143:
+    L+
+    | [I0.4]--( Q1.3 )    ; IND_FLOOR_4
+    L-
+
+RUNG_144:
+    L+
+    | [I0.5]--( Q1.4 )    ; IND_FLOOR_5
+    L-
+
+; ──────────────────────────────────────────────────────────────────────────────
+; RUNG 150 – Call registered indicators (hall buttons illuminate when latched)
+;            Reuse same outputs or wire to separate hall call indicator LEDs.
+;            Shown here as internal only (can map to additional Q outputs).
+; ──────────────────────────────────────────────────────────────────────────────
+;
+;  Hall call lamps remain lit while call is registered, extinguish when cleared.
+;  These simply follow the latch bits – no additional rung needed beyond
+;  wiring the M-bit to an output or HMI tag.
+
+
+; =============================================================================
+;  END OF PROGRAM
+; =============================================================================
+;
+;  EXECUTION ORDER SUMMARY (one PLC scan cycle):
+;
+;   [SCAN START]
+;      │
+;      ▼
+;   SECTION 1  Emergency Stop              ← highest priority, cuts power
+;      │
+;      ▼
+;   SECTION 2  Floor Position              ← update current floor integer
+;      │
+;      ▼
+;   SECTION 3  Call Registration           ← latch new button presses
+;      │
+;      ▼
+;   SECTION 4  Pending-Call Flags          ← summarise above / below / any
+;      │
+;      ▼
+;   SECTION 5  Direction Logic             ← decide GOING_UP / GOING_DOWN
+;      │
+;      ▼
+;   SECTION 6  Stop-Here Logic             ← detect arrival at destination
+;      │
+;      ▼
+;   SECTION 7  Motor Control               ← drive MOTOR_UP / MOTOR_DOWN
+;      │
+;      ▼
+;   SECTION 8  Door Control                ← open/close, 3 s dwell timer
+;      │
+;      ▼
+;   SECTION 9  Call Reset                  ← clear served calls
+;      │
+;      ▼
+;   SECTION 10 Indicators                  ← update display outputs
+;      │
+;      ▼
+;   [SCAN END – repeat]
+;
+; =============================================================================
+;  WIRING NOTES
+; =============================================================================
+;
+;  1. E_STOP pushbutton MUST be wired NC (hardwired safety relay).
+;     The PLC software interlock is a SECONDARY safeguard only.
+;  2. MOTOR_UP and MOTOR_DOWN contactors must be physically interlocked
+;     with auxiliary NC contacts cross-wired (hardware interlock).
+;  3. AT_FLOOR sensors should be redundant (dual channel) in a real installation.
+;  4. Ensure door safe-edge and door lock contacts are integrated into I0.6
+;     (DOOR_CLOSED) – door must be fully closed AND locked before motor runs.
+;  5. Add end-of-travel limit switches at Floor 1 and Floor 5 in series with
+;     MOTOR_DOWN and MOTOR_UP power circuits respectively (hardwired).
+;
+; =============================================================================

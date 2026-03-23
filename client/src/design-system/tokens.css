@@ -1,0 +1,44 @@
+:root {
+  --ds-font-sans: "DM Sans", system-ui, sans-serif;
+  --ds-font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --ds-text-xs: 0.75rem;
+  --ds-text-sm: 0.8125rem;
+  --ds-text-base: 0.9375rem;
+  --ds-text-lg: 1.0625rem;
+  --ds-leading-tight: 1.25;
+  --ds-leading-normal: 1.5;
+
+  --ds-space-1: 0.25rem;
+  --ds-space-2: 0.5rem;
+  --ds-space-3: 0.75rem;
+  --ds-space-4: 1rem;
+  --ds-space-5: 1.25rem;
+  --ds-space-6: 1.5rem;
+  --ds-space-8: 2rem;
+
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 10px;
+  --ds-radius-lg: 14px;
+
+  --ds-bg: #0c0f14;
+  --ds-bg-elevated: #121722;
+  --ds-bg-muted: #181e2a;
+  --ds-border: #2a3344;
+  --ds-border-strong: #3d4a62;
+
+  --ds-fg: #e8ecf4;
+  --ds-fg-muted: #9aa3b5;
+  --ds-fg-subtle: #6b7588;
+
+  --ds-accent: #3b82f6;
+  --ds-accent-hover: #60a5fa;
+  --ds-success: #22c55e;
+  --ds-warning: #eab308;
+  --ds-danger: #ef4444;
+
+  --ds-input-on: #4ade80;
+  --ds-output-on: #38bdf8;
+  --ds-rail: #f59e0b;
+  --ds-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}

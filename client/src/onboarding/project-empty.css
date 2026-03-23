@@ -1,0 +1,110 @@
+.project-empty {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--ds-space-6) var(--ds-space-4) var(--ds-space-10);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-6);
+}
+
+.project-empty__card {
+  padding: var(--ds-space-8);
+  border-radius: var(--ds-radius-lg);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-elevated);
+  box-shadow: var(--ds-shadow);
+  text-align: center;
+}
+
+.project-empty__title {
+  margin: 0 0 var(--ds-space-3);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.project-empty__lead {
+  margin: 0 auto var(--ds-space-6);
+  max-width: 36rem;
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+  line-height: 1.55;
+  text-align: center;
+}
+
+.project-empty__error {
+  margin: 0 auto var(--ds-space-4);
+  max-width: 32rem;
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-md);
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  font-size: var(--ds-text-sm);
+  text-align: left;
+}
+
+.project-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--ds-space-3);
+  margin-bottom: var(--ds-space-4);
+}
+
+.project-empty__file-wrap {
+  display: inline;
+}
+
+.project-empty__hint {
+  margin: 0;
+  font-size: var(--ds-text-xs);
+  color: var(--ds-fg-subtle);
+  line-height: 1.5;
+  max-width: 34rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.project-empty__examples {
+  margin-top: var(--ds-space-6);
+  text-align: left;
+  max-width: 28rem;
+  margin-left: auto;
+  margin-right: auto;
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+}
+
+.project-empty__examples summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ds-fg-muted);
+}
+
+.project-empty__examples-body {
+  margin: var(--ds-space-2) 0 var(--ds-space-3);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-fg-subtle);
+}
+
+.project-empty__aside {
+  padding: var(--ds-space-5);
+  border-radius: var(--ds-radius-md);
+  border: 1px dashed var(--ds-border);
+  background: var(--ds-bg-muted);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-fg-muted);
+  line-height: 1.55;
+}
+
+.project-empty__aside h3 {
+  margin: 0 0 var(--ds-space-2);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg);
+  font-weight: 600;
+}
+
+.project-empty__aside p {
+  margin: 0;
+}

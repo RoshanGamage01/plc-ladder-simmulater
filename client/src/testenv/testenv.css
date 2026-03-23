@@ -1,0 +1,215 @@
+.testenv__warn {
+  margin-bottom: var(--ds-space-4);
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid rgba(234, 179, 8, 0.45);
+  background: rgba(234, 179, 8, 0.1);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg);
+  line-height: 1.5;
+}
+
+.testenv__warn strong {
+  color: #fde047;
+}
+
+.testenv__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
+
+.testenv__textarea textarea {
+  min-height: 180px;
+}
+
+.testenv__alert {
+  padding: var(--ds-space-3) var(--ds-space-4);
+  border-radius: var(--ds-radius-md);
+  margin-bottom: var(--ds-space-4);
+  font-size: var(--ds-text-sm);
+}
+
+.testenv__alert--error {
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.testenv__banner {
+  padding: var(--ds-space-4);
+  border-radius: var(--ds-radius-lg);
+  margin-bottom: var(--ds-space-4);
+  border: 1px solid var(--ds-border);
+}
+
+.testenv__banner--ok {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.testenv__banner--fail {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.testenv__banner-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3);
+}
+
+.testenv__banner-meta {
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+}
+
+.testenv__pinpoint {
+  margin-top: var(--ds-space-4);
+  padding-top: var(--ds-space-4);
+  border-top: 1px solid var(--ds-border);
+  font-size: var(--ds-text-sm);
+  line-height: 1.5;
+  color: var(--ds-fg);
+}
+
+.testenv__pinpoint-title {
+  margin: 0 0 var(--ds-space-2);
+  font-size: var(--ds-text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #fca5a5;
+}
+
+.testenv__pinpoint-step {
+  margin: var(--ds-space-2) 0 0;
+  color: var(--ds-fg-muted);
+}
+
+.testenv__hint {
+  margin: var(--ds-space-3) 0 0;
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+  font-style: italic;
+}
+
+.testenv__mono {
+  font-family: var(--ds-font-mono);
+  font-weight: 600;
+  color: var(--ds-accent-hover);
+}
+
+.testenv__steps {
+  margin-bottom: var(--ds-space-4);
+}
+
+.testenv__steps-title {
+  margin: 0 0 var(--ds-space-2);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+}
+
+.testenv__step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+
+.testenv__step-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-2) var(--ds-space-3);
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  font-size: var(--ds-text-sm);
+}
+
+.testenv__step-row--ok {
+  background: rgba(34, 197, 94, 0.06);
+}
+
+.testenv__step-row--bad {
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.testenv__step-ico {
+  font-weight: 700;
+  width: 1.25rem;
+}
+
+.testenv__step-row--ok .testenv__step-ico {
+  color: var(--ds-success);
+}
+
+.testenv__step-row--bad .testenv__step-ico {
+  color: var(--ds-danger);
+}
+
+.testenv__step-num {
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-fg-subtle);
+  min-width: 1.5rem;
+}
+
+.testenv__step-label {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.testenv__step-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-1);
+}
+
+.testenv__chip {
+  font-family: var(--ds-font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--ds-border);
+}
+
+.testenv__chip--ok {
+  border-color: rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.testenv__chip--bad {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+
+.testenv__log {
+  margin-top: var(--ds-space-4);
+}
+
+.testenv__log h4 {
+  margin: 0 0 var(--ds-space-2);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-fg-muted);
+}
+
+.testenv__log pre {
+  margin: 0;
+  padding: var(--ds-space-3);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg);
+  font-family: var(--ds-font-mono);
+  font-size: var(--ds-text-xs);
+  color: var(--ds-fg-muted);
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
