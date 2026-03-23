@@ -1,9 +1,24 @@
 .ladder-rung-svg {
   display: block;
   color: var(--ds-fg);
-  background: var(--ds-bg);
+  background: transparent;
   border-radius: var(--ds-radius-md);
-  border: 1px solid var(--ds-border);
+  border: none;
+}
+
+.ladder-wire {
+  transition:
+    stroke 80ms ease-in-out,
+    filter 80ms ease-in-out;
+}
+
+.ladder-wire--hot {
+  filter: drop-shadow(0 0 4px var(--ladder-energized-glow, rgba(56, 189, 248, 0.45)));
+}
+
+.ladder-rail {
+  transition: filter 80ms ease-in-out;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--ladder-rail, #4a9eff) 35%, transparent));
 }
 
 .ladder-iec-list {

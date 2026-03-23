@@ -19,6 +19,7 @@ export function ProjectEmptyState({
   onCreateNew,
   onImported,
   onTryExample,
+  onStartTutorial,
   programError,
 }) {
   const fileRef = useRef(null);
@@ -61,7 +62,7 @@ export function ProjectEmptyState({
 
         <div className="project-empty__actions">
           <Button type="button" onClick={() => onCreateNew(EMPTY_PROGRAM)} disabled={!connected || saving}>
-            {saving ? "Working…" : "Create new project"}
+            {saving ? "Working…" : "Start blank"}
           </Button>
           <label className="project-empty__file-wrap">
             <input
@@ -75,11 +76,16 @@ export function ProjectEmptyState({
               Import program…
             </Button>
           </label>
+          {onStartTutorial && (
+            <Button type="button" variant="ghost" onClick={onStartTutorial}>
+              Tutorial mode
+            </Button>
+          )}
         </div>
 
         <p className="project-empty__hint">
           Import <strong>.plcprog.json</strong>, raw program JSON, <strong>.ld.xml</strong>, or <strong>.lad</strong> (best-effort).
-          After you apply logic, use <strong>Designer</strong> to edit and <strong>Test</strong> for automated checks.
+          Use the <strong>Tests</strong> drawer and the <strong>I/O view</strong> strip to exercise logic visually.
         </p>
 
         <details className="project-empty__examples">

@@ -9,7 +9,7 @@ const ACCENT = "var(--ladder-accent, #38bdf8)";
 const WARN = "var(--ladder-warn, #eab308)";
 
 export function ladderWireColor(energized) {
-  return energized ? ACCENT : STROKE_DIM;
+  return energized ? "var(--ladder-energized, #00e676)" : "var(--ladder-wire-off, #5c6575)";
 }
 
 /** Normally open: --| |-- */
@@ -85,12 +85,34 @@ export function SvgCoilReset({ cx, cy, address, energized }) {
 }
 
 export function SvgPowerRail({ x, y1, y2, side }) {
-  const col = STROKE;
-  return <line x1={x} y1={y1} x2={x} y2={y2} stroke={col} strokeWidth="4" strokeLinecap="square" />;
+  const col = "var(--ladder-rail, var(--ladder-stroke, #e8ecf4))";
+  return (
+    <line
+      className="ladder-rail"
+      x1={x}
+      y1={y1}
+      x2={x}
+      y2={y2}
+      stroke={col}
+      strokeWidth="5"
+      strokeLinecap="square"
+    />
+  );
 }
 
 export function SvgHorizontalWire({ x1, x2, y, energized }) {
-  return <line x1={x1} y1={y} x2={x2} y2={y} stroke={ladderWireColor(energized)} strokeWidth="2" />;
+  return (
+    <line
+      className={`ladder-wire ${energized ? "ladder-wire--hot" : "ladder-wire--cold"}`.trim()}
+      x1={x1}
+      y1={y}
+      x2={x2}
+      y2={y}
+      stroke={ladderWireColor(energized)}
+      strokeWidth="2.5"
+      strokeLinecap="round"
+    />
+  );
 }
 
 /** Compare contact: --| OP |-- with operands as subtitle */

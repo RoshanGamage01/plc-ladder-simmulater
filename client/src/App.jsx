@@ -1,129 +1,106 @@
-import { useCallback, useMemo, useState } from "react";
-import {
-  Badge,
-  Button,
-  Panel,
-  StatusLED,
-  TextArea,
-  ToggleSwitch,
-} from "./design-system/index.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button } from "./design-system/index.js";
 import { usePlc } from "./hooks/usePlc.js";
-import { IecLadderList } from "./ladder/IecLadderList.jsx";
 import { LadderDesigner } from "./designer/LadderDesigner.jsx";
-import { TestEnvironment } from "./testenv/TestEnvironment.jsx";
 import { ProjectEmptyState } from "./onboarding/ProjectEmptyState.jsx";
-import { ELEVATOR_TEST_SCENARIO } from "./testenv/elevatorScenario.js";
-import { sortAddresses } from "./utils/addrSort.js";
+import { StudioLeftPanel } from "./studio/StudioLeftPanel.jsx";
+import { VisualIoPanel } from "./studio/VisualIoPanel.jsx";
+import { SignalTrendChart } from "./studio/SignalTrendChart.jsx";
+import { StudioVisualTest } from "./studio/StudioVisualTest.jsx";
+import { TutorialOverlay } from "./studio/TutorialOverlay.jsx";
 import "./App.css";
+import "./studio/studio.css";
 
-const TABS = [
-  { id: "sim", label: "Simulator" },
-  { id: "design", label: "Designer" },
-  { id: "test", label: "Test" },
-];
+function scanPresetToMs(preset) {
+  if (preset === "fast") return 20;
+  if (preset === "normal") return 100;
+  if (preset === "slow") return 500;
+  if (preset === "debug") return 1000;
+  return 100;
+}
 
 export default function App() {
   const {
     connected,
+    reconnecting,
     state,
     program,
     scanMs,
+    tickSeq,
     error,
     reconnect,
     setInput,
     resetOutputs,
     saveProgram,
-    reloadProgram,
     fetchSampleProgramText,
     fetchState,
   } = usePlc();
 
-  const [tab, setTab] = useState("sim");
-  const [jsonText, setJsonText] = useState("");
+  const [theme, setTheme] = useState(() => localStorage.getItem("plc-studio-theme") || "dark");
+  const [simMode, setSimMode] = useState("live");
+  const [frozenState, setFrozenState] = useState(null);
+  const stepArmedRef = useRef(false);
   const [programError, setProgramError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [testImportKey, setTestImportKey] = useState(0);
-  const [testImportScenario, setTestImportScenario] = useState(null);
   const [designerKey, setDesignerKey] = useState(0);
+  const [toolbarHost, setToolbarHost] = useState(null);
+  const [dockHost, setDockHost] = useState(null);
+  const [leftW, setLeftW] = useState(288);
+  const [rightW, setRightW] = useState(300);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [ioExpanded, setIoExpanded] = useState(true);
+  const [testOpen, setTestOpen] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [highlightAddress, setHighlightAddress] = useState("");
+  const [trendTags, setTrendTags] = useState(() => ["Q0"]);
+  const [trendSamples, setTrendSamples] = useState({});
 
   const hasProgram = Boolean(program?.rungs?.length);
 
-  const openTestBenchFromDesigner = useCallback(
-    async ({ scenarioText, draft, applyDraftFirst }) => {
-      setProgramError(null);
-      if (applyDraftFirst && draft) {
-        try {
-          setSaving(true);
-          await saveProgram(draft);
-          setJsonText("");
-        } catch (e) {
-          setProgramError(String(e.message || e));
-          return;
-        } finally {
-          setSaving(false);
-        }
+  useEffect(() => {
+    localStorage.setItem("plc-studio-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (simMode !== "paused") return;
+    if (!stepArmedRef.current) return;
+    setFrozenState({ ...state });
+    stepArmedRef.current = false;
+  }, [tickSeq, simMode, state]);
+
+  const effectiveState = useMemo(() => {
+    if (simMode === "live") return state;
+    if (frozenState != null) return frozenState;
+    return state;
+  }, [simMode, state, frozenState]);
+
+  useEffect(() => {
+    if (simMode !== "live") return;
+    setTrendSamples((prev) => {
+      const next = { ...prev };
+      for (const tag of trendTags) {
+        if (!tag) continue;
+        const v = state[tag];
+        const n = typeof v === "number" ? v : v ? 1 : 0;
+        next[tag] = [...(next[tag] || []), n].slice(-100);
       }
-      setTestImportScenario(scenarioText);
-      setTestImportKey((k) => k + 1);
-      setTab("test");
-    },
-    [saveProgram],
-  );
-
-  const inputKeys = useMemo(() => sortAddresses(Object.keys(state), "I"), [state]);
-  const outputKeys = useMemo(() => sortAddresses(Object.keys(state), "Q"), [state]);
-  const memoryKeys = useMemo(() => sortAddresses(Object.keys(state), "M"), [state]);
-
-  const programJson = useMemo(() => {
-    if (!program) return "";
-    return JSON.stringify(program, null, 2);
-  }, [program]);
-
-  const displayJson = jsonText || programJson;
-
-  const handleEditFocus = () => {
-    if (!jsonText && programJson) setJsonText(programJson);
-  };
+      return next;
+    });
+  }, [tickSeq, simMode, state, trendTags]);
 
   const handleApplyProgram = async (body) => {
     setProgramError(null);
-    const raw = typeof body === "string" ? body : JSON.stringify(body);
     try {
-      const parsed = typeof body === "object" ? body : JSON.parse(raw);
-      setSaving(true);
-      await saveProgram(parsed);
-      setJsonText("");
-      if (!parsed.rungs?.length) setDesignerKey((k) => k + 1);
-    } catch (e) {
-      setProgramError(String(e.message || e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleApplyJsonEditor = async () => {
-    setProgramError(null);
-    const raw = jsonText || programJson;
-    try {
-      const body = JSON.parse(raw);
       setSaving(true);
       await saveProgram(body);
-      setJsonText("");
       if (!body.rungs?.length) setDesignerKey((k) => k + 1);
     } catch (e) {
       setProgramError(String(e.message || e));
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleReload = async () => {
-    setProgramError(null);
-    try {
-      await reloadProgram();
-      setJsonText("");
-    } catch (e) {
-      setProgramError(String(e.message || e));
     }
   };
 
@@ -134,7 +111,6 @@ export default function App() {
       const text = await fetchSampleProgramText("elevator_5stop.program.v1.json");
       const body = JSON.parse(text);
       await saveProgram(body);
-      setJsonText("");
       setDesignerKey((k) => k + 1);
       return true;
     } catch (e) {
@@ -145,22 +121,12 @@ export default function App() {
     }
   };
 
-  const handleLoadElevatorFromTestTab = async () => {
-    const ok = await handleLoadElevatorSample();
-    if (ok) {
-      setTestImportScenario(ELEVATOR_TEST_SCENARIO);
-      setTestImportKey((k) => k + 1);
-    }
-  };
-
   const handleCreateNewProject = async (prog) => {
     setProgramError(null);
     try {
       setSaving(true);
       await saveProgram(prog);
-      setJsonText("");
       setDesignerKey((k) => k + 1);
-      setTab("design");
     } catch (e) {
       setProgramError(String(e.message || e));
     } finally {
@@ -177,9 +143,7 @@ export default function App() {
     try {
       setSaving(true);
       await saveProgram(prog);
-      setJsonText("");
       setDesignerKey((k) => k + 1);
-      setTab("design");
     } catch (e) {
       setProgramError(String(e.message || e));
     } finally {
@@ -187,182 +151,336 @@ export default function App() {
     }
   };
 
+  const handleRun = () => {
+    setFrozenState(null);
+    setSimMode("live");
+  };
+
+  const handlePause = () => {
+    setFrozenState({ ...state });
+    setSimMode("paused");
+    stepArmedRef.current = false;
+  };
+
+  const handleStep = () => {
+    if (simMode !== "paused") setFrozenState({ ...state });
+    setSimMode("paused");
+    stepArmedRef.current = true;
+  };
+
+  const handleStop = async () => {
+    setProgramError(null);
+    try {
+      const s = await resetOutputs();
+      setFrozenState({ ...s });
+      setSimMode("stopped");
+      stepArmedRef.current = false;
+    } catch (e) {
+      setProgramError(String(e.message || e));
+    }
+  };
+
+  const openTestElevator = async () => {
+    const ok = await handleLoadElevatorSample();
+    if (ok) setTestOpen(true);
+  };
+
+  const onResizeLeft = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = leftW;
+    const onMove = (ev) => setLeftW(Math.max(200, Math.min(480, startW + ev.clientX - startX)));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const onResizeRight = (e) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = rightW;
+    const onMove = (ev) => setRightW(Math.max(220, Math.min(440, startW - (ev.clientX - startX))));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const wsBadge = !connected ? (reconnecting ? "Reconnecting" : "Disconnected") : "Connected";
+  const wsTone = connected ? "success" : reconnecting ? "warn" : "warn";
+
+  const simBadge =
+    simMode === "live" ? { label: "● LIVE", cls: "studio-top__badge--live" } : { label: "HOLD", cls: "studio-top__badge--hold" };
+  if (simMode === "stopped") simBadge.label = "STOP";
+  if (simMode === "stopped") simBadge.cls = "studio-top__badge--off";
+
+  const trendAdd = (addr) => {
+    if (!addr) return;
+    setTrendTags((t) => {
+      const next = t.filter((x) => x !== addr);
+      const merged = [addr, ...next].slice(0, 4);
+      return merged;
+    });
+  };
+
   return (
-    <div className="app">
-      <header className="app__top">
-        <div className="app__top-inner">
-          <div className="app__brand">
-            <h1>PLC Simulator</h1>
-            <p>
-              Empty-by-default workspace: create or import a ladder, simulate and test it here, then export standard
-              interchange files for your PLC toolchain.
-            </p>
-          </div>
-          <div className="app__actions">
-            <Badge tone={connected ? "success" : "warn"}>{connected ? "Live" : "Offline"}</Badge>
-            {scanMs != null && <Badge tone="neutral">{scanMs} ms scan</Badge>}
-            {!connected && (
-              <Button type="button" variant="ghost" onClick={reconnect}>
-                Reconnect
-              </Button>
-            )}
-          </div>
+    <div className={`studio-shell`} data-studio-theme={theme}>
+      <header className="studio-top">
+        <div className="studio-top__brand">
+          <span className="studio-top__logo" aria-hidden />
+          <span>PLC Studio</span>
         </div>
-        <nav className="app__tabs" aria-label="Main">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`app__tab ${tab === t.id ? "app__tab--active" : ""}`.trim()}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}
+
+        <div className="studio-top__sim">
+          <button type="button" className={simMode === "live" ? "studio-top__sim--primary" : ""} onClick={handleRun} disabled={!connected}>
+            ▶ Run
+          </button>
+          <button type="button" onClick={handlePause} disabled={!connected}>
+            ⏸ Pause
+          </button>
+          <button type="button" onClick={handleStep} disabled={!connected}>
+            ⏭ Step
+          </button>
+          <button type="button" onClick={handleStop} disabled={!connected}>
+            ⏹ Stop + reset
+          </button>
+        </div>
+
+        <div className="studio-top__scan">
+          <span>Scan</span>
+          <input
+            type="range"
+            min={20}
+            max={2000}
+            step={10}
+            value={scanMs ?? 100}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              window.dispatchEvent(new CustomEvent("plc-studio-set-scan-ms", { detail: { scanMs: v } }));
+            }}
+          />
+          <span className="studio-top__badge studio-top__mono">{scanMs ?? 100} ms</span>
+          <select
+            className="studio-top__badge"
+            aria-label="Scan preset"
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              window.dispatchEvent(new CustomEvent("plc-studio-set-scan-ms", { detail: { scanMs: scanPresetToMs(v) } }));
+              e.target.selectedIndex = 0;
+            }}
+          >
+            <option value="">Presets…</option>
+            <option value="fast">Fast 20 ms</option>
+            <option value="normal">Normal 100 ms</option>
+            <option value="slow">Slow 500 ms</option>
+            <option value="debug">Debug 1000 ms</option>
+          </select>
+        </div>
+
+        <div className="studio-top__meta">
+          <span className={`studio-top__badge ${simBadge.cls}`.trim()}>{simBadge.label}</span>
+          <Badge tone={wsTone === "success" ? "success" : "warn"}>{wsBadge}</Badge>
+          {!connected && (
+            <button type="button" className="studio-top__badge" onClick={reconnect}>
+              Reconnect
             </button>
-          ))}
-        </nav>
+          )}
+          <button type="button" className="studio-top__badge" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}>
+            Theme
+          </button>
+          <button type="button" className="studio-top__badge" onClick={() => setTestOpen(true)}>
+            Tests
+          </button>
+          <button type="button" className="studio-top__badge" onClick={() => setLegendOpen((x) => !x)}>
+            ?
+          </button>
+          <button type="button" className="studio-top__badge" onClick={() => setTutorialOpen(true)}>
+            Help
+          </button>
+        </div>
       </header>
 
-      <main className="app__main">
-        {error && <p className="program-error">{error}</p>}
+      <div ref={setToolbarHost} className="studio-toolbar-host" />
 
-        {tab === "sim" && !hasProgram && (
-          <ProjectEmptyState
-            connected={connected}
-            saving={saving}
-            programError={programError}
-            onCreateNew={handleCreateNewProject}
-            onImported={handleSplashImport}
-            onTryExample={handleLoadElevatorSample}
-          />
-        )}
+      {error && <div className="program-error studio-shell__banner">{error}</div>}
+      {programError && <div className="program-error studio-shell__banner">{programError}</div>}
 
-        {tab === "sim" && hasProgram && (
-          <div className="app__grid">
-            <div className="app__col">
-              <Panel
-                title="Process image"
-                subtitle="Bits appear as you use addresses in logic. Force inputs here; outputs and memory follow the scan."
-                className="app__panel-io"
-              >
-                <div className="io-grid">
-                  <div className="io-block">
-                    <h3>Inputs</h3>
-                    <div className="io-list">
-                      {inputKeys.length === 0 && <p className="app__io-empty">No I addresses in the program yet.</p>}
-                      {inputKeys.map((addr) => (
-                        <ToggleSwitch
-                          key={addr}
-                          label={addr}
-                          checked={Boolean(state[addr])}
-                          onChange={(v) => setInput(addr, v)}
-                          disabled={!connected}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="io-block">
-                    <h3>Outputs</h3>
-                    <div className="io-list">
-                      {outputKeys.length === 0 && <p className="app__io-empty">No Q addresses yet.</p>}
-                      {outputKeys.map((addr) => (
-                        <StatusLED key={addr} label={addr} active={Boolean(state[addr])} color="output" />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="io-block">
-                    <h3>Memory</h3>
-                    <div className="io-list">
-                      {memoryKeys.length === 0 && <p className="app__io-empty">No M addresses yet.</p>}
-                      {memoryKeys.map((addr) => (
-                        <StatusLED key={addr} label={addr} active={Boolean(state[addr])} color="input" />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="io-block">
-                    <h3>Actions</h3>
-                    <div className="io-list">
-                      <Button type="button" variant="ghost" onClick={resetOutputs} disabled={!connected}>
-                        Reset Q / M
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Panel>
-
-              <Panel
-                title="Ladder (IEC symbols)"
-                subtitle="OR branches · series contacts · OUT / SET / RESET · live conductor highlight"
-              >
-                <IecLadderList program={program} state={state} />
-                <p className="scan-hint">
-                  Export from the Designer when you are ready to hand off logic. Re-validate in your vendor PLC IDE before
-                  commissioning.
-                </p>
-              </Panel>
-            </div>
-
-            <div className="app__col">
-              <Panel
-                title="Program (JSON)"
-                subtitle="Advanced edit — prefer Designer for structure"
-                headerRight={
-                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-                    <Button type="button" variant="ghost" onClick={handleLoadElevatorSample} disabled={!connected || saving}>
-                      Replace with elevator example
-                    </Button>
-                    <Button type="button" variant="ghost" onClick={handleReload} disabled={!connected}>
-                      Reload
-                    </Button>
-                    <Button type="button" onClick={handleApplyJsonEditor} disabled={!connected || saving}>
-                      {saving ? "Applying…" : "Apply"}
-                    </Button>
-                  </div>
-                }
-              >
-                <TextArea
-                  label="Ladder program"
-                  hint="Addresses: I0 or I0_0. coilType: out | set | reset."
-                  value={displayJson}
-                  onChange={(e) => setJsonText(e.target.value)}
-                  onFocus={handleEditFocus}
-                />
-                {programError && <div className="program-error">{programError}</div>}
-              </Panel>
-            </div>
-          </div>
-        )}
-
-        {tab === "design" && (
-          <Panel
-            className="ds-panel--designer"
-            title="Ladder designer"
-            subtitle="Canvas · toolbar · properties dock (IEC-oriented interchange)"
+      <div className="studio-body">
+        <div
+          className={`studio-left-wrap${leftCollapsed ? " studio-left-wrap--collapsed" : ""}`.trim()}
+          style={leftCollapsed ? undefined : { width: leftW }}
+        >
+          <button
+            type="button"
+            className="studio-collapse"
+            title={leftCollapsed ? "Expand tags" : "Collapse tags"}
+            onClick={() => setLeftCollapsed((c) => !c)}
           >
+            {leftCollapsed ? "›" : "‹"}
+          </button>
+          {!leftCollapsed && (
+            <>
+              <StudioLeftPanel
+                program={program}
+                state={effectiveState}
+                highlightAddress={highlightAddress}
+                onHighlightAddress={setHighlightAddress}
+                onTrendAdd={trendAdd}
+              />
+              <div className="studio-resize" onMouseDown={onResizeLeft} role="separator" aria-orientation="vertical" />
+            </>
+          )}
+        </div>
+
+        <main className={`studio-center${simMode === "live" ? " studio-center--live" : ""}`.trim()}>
+          {!hasProgram && (
+            <div className="studio-welcome-overlay">
+              <ProjectEmptyState
+                connected={connected}
+                saving={saving}
+                programError={programError}
+                onCreateNew={handleCreateNewProject}
+                onImported={handleSplashImport}
+                onTryExample={handleLoadElevatorSample}
+                onStartTutorial={() => {
+                  setTutorialOpen(true);
+                  setTutorialStep(0);
+                }}
+              />
+            </div>
+          )}
+
+          {legendOpen && (
+            <div className="studio-legend">
+              <h4>Symbol legend</h4>
+              <dl>
+                <dt>XIC</dt>
+                <dd>Normally open — passes power when the bit is true.</dd>
+                <dt>XIO</dt>
+                <dd>Normally closed — passes when the bit is false.</dd>
+                <dt>TON</dt>
+                <dd>On-delay timer; done bit energizes after preset time.</dd>
+                <dt>CTU</dt>
+                <dd>Count-up; preset compares accumulated pulses.</dd>
+              </dl>
+              <Button type="button" variant="ghost" onClick={() => setLegendOpen(false)}>
+                Close
+              </Button>
+            </div>
+          )}
+
+          <div className="studio-center__designer">
             <LadderDesigner
               key={designerKey}
               program={program}
               state={state}
+              visualState={effectiveState}
               connected={connected}
               onApplyProgram={handleApplyProgram}
-              onSyncRequest={() => setJsonText("")}
-              onOpenTestBench={openTestBenchFromDesigner}
+              onSyncRequest={() => {}}
+              onOpenTestBench={() => setTestOpen(true)}
+              toolbarPortal={toolbarHost}
+              dockPortal={!rightCollapsed ? dockHost : null}
+              studioChrome
+              highlightAddress={highlightAddress}
+              suppressInlineDock={rightCollapsed}
             />
-          </Panel>
-        )}
+          </div>
 
-        {tab === "test" && (
-          <TestEnvironment
-            key={testImportKey}
+          <VisualIoPanel
+            program={program}
+            state={effectiveState}
+            connected={connected}
+            setInput={setInput}
+            expanded={ioExpanded}
+            onToggle={() => setIoExpanded((e) => !e)}
+          />
+        </main>
+
+        <div
+          className={`studio-right-wrap${rightCollapsed ? " studio-right-wrap--collapsed" : ""}`.trim()}
+          style={rightCollapsed ? { width: 40 } : { width: rightW }}
+        >
+          {!rightCollapsed && <div className="studio-resize" onMouseDown={onResizeRight} role="separator" aria-orientation="vertical" />}
+          <aside className="studio-right">
+            <div className="studio-right__head">
+              <button
+                type="button"
+                className="studio-right__collapse"
+                title={rightCollapsed ? "Expand properties" : "Collapse"}
+                onClick={() => setRightCollapsed((c) => !c)}
+              >
+                {rightCollapsed ? "‹" : "›"}
+              </button>
+            </div>
+            {!rightCollapsed && (
+              <>
+                <div className="studio-summary">
+                  <p className="studio-summary__title">Program</p>
+                  <p>
+                    {(program?.meta?.name || "Untitled") + " · "}
+                    {program?.rungs?.length ?? 0} rungs · scan {scanMs ?? "—"} ms
+                  </p>
+                  <div style={{ marginTop: "0.5rem", display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <Button type="button" onClick={handleRun} disabled={!connected}>
+                      Run
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={handlePause} disabled={!connected}>
+                      Pause
+                    </Button>
+                  </div>
+                </div>
+                <div ref={setDockHost} className="studio-dock-host" />
+                <SignalTrendChart tags={trendTags} samples={trendSamples} />
+              </>
+            )}
+          </aside>
+        </div>
+      </div>
+
+      <footer className="studio-bottom">
+        <span>Simulation: {simMode === "live" ? "running" : simMode === "paused" ? "paused" : "stopped / reset"}</span>
+        <span>Scan: {scanMs ?? "—"} ms</span>
+        <span>Errors: {programError ? 1 : 0}</span>
+        <span className="studio-bottom__log">Tip: Apply from the toolbar syncs draft → PLC engine.</span>
+      </footer>
+
+      <div className={`studio-test-drawer${testOpen ? " studio-test-drawer--open" : ""}`.trim()}>
+        <div className="studio-test-drawer__head">
+          <strong>Test scenarios</strong>
+          <Button type="button" variant="ghost" onClick={() => setTestOpen(false)}>
+            Close
+          </Button>
+        </div>
+        <div className="studio-test-drawer__body">
+          <StudioVisualTest
             connected={connected}
             scanMs={scanMs}
             setInput={setInput}
             fetchState={fetchState}
-            onLoadElevatorSample={handleLoadElevatorFromTestTab}
-            initialScenarioText={testImportScenario}
             hasProgram={hasProgram}
+            onLoadElevatorSample={openTestElevator}
           />
-        )}
-      </main>
+        </div>
+      </div>
+
+      {tutorialOpen && (
+        <TutorialOverlay
+          step={tutorialStep}
+          onNext={() => setTutorialStep((s) => s + 1)}
+          onDismiss={() => {
+            setTutorialOpen(false);
+            setTutorialStep(0);
+          }}
+        />
+      )}
     </div>
   );
 }

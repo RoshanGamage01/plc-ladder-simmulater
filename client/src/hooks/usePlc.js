@@ -20,11 +20,14 @@ function samplesPath(path) {
 
 export function usePlc() {
   const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [state, setState] = useState({});
   const [program, setProgram] = useState(null);
   const [scanMs, setScanMs] = useState(100);
   const [error, setError] = useState(null);
+  const [tickSeq, setTickSeq] = useState(0);
   const wsRef = useRef(null);
+  const wsEverOpenedRef = useRef(false);
 
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -33,12 +36,15 @@ export function usePlc() {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      wsEverOpenedRef.current = true;
       setConnected(true);
+      setReconnecting(false);
       setError(null);
     };
 
     ws.onclose = () => {
       setConnected(false);
+      setReconnecting(wsEverOpenedRef.current);
       wsRef.current = null;
     };
 
@@ -56,6 +62,7 @@ export function usePlc() {
         } else if (msg.type === "tick" && msg.state) {
           setState(msg.state);
           if (msg.scanMs != null) setScanMs(msg.scanMs);
+          setTickSeq((n) => n + 1);
         }
       } catch {
         /* ignore */
@@ -89,6 +96,7 @@ export function usePlc() {
     if (!res.ok) throw new Error(res.statusText);
     const s = await res.json();
     setState(s);
+    return s;
   }, []);
 
   const saveProgram = useCallback(async (body) => {
@@ -125,9 +133,11 @@ export function usePlc() {
 
   return {
     connected,
+    reconnecting,
     state,
     program,
     scanMs,
+    tickSeq,
     error,
     reconnect: connect,
     setInput,

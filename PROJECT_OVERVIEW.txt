@@ -1,0 +1,310 @@
+================================================================================
+  PLC SIMULATOR — PROJECT OVERVIEW
+================================================================================
+
+This document describes the "simmulator" / plc-simulator workspace: what it
+does, how it is structured, and how the pieces fit together. It is intended
+for developers or technical users onboarding to the codebase.
+
+
+--------------------------------------------------------------------------------
+1. PURPOSE
+--------------------------------------------------------------------------------
+
+The project is a browser-oriented ladder-logic style PLC simulator:
+
+  • You define a program as a list of RUNGS (ladder networks).
+  • A Node.js scan engine evaluates rungs top-to-bottom on a fixed scan
+    interval (scanMs), updating outputs and internal memory.
+  • A React UI shows live process state, lets you force inputs, design ladder
+    logic visually, run automated test scenarios, and import/export programs.
+
+Design goals include:
+
+  • Starting from an EMPTY program (no fixed I/O image) — addresses appear
+    only when referenced in logic, similar to starting from a blank canvas.
+  • Clear separation: REST + WebSocket API on the server; rich UI on the
+    client.
+  • Interchange formats (JSON, PLCopen-inspired XML, .lad) for hand-off to
+    vendor tools — NOT a guarantee of identical behavior on real hardware.
+
+
+--------------------------------------------------------------------------------
+2. REPOSITORY LAYOUT (MONOREPO)
+--------------------------------------------------------------------------------
+
+Root package.json uses npm workspaces:
+
+  server/     Node.js (ES modules): Express HTTP API, WebSocket broadcast,
+              plcEngine scan loop, static samples + optional client/dist.
+
+  client/     Vite + React SPA: Simulator, Designer, Test tabs; ladder SVG;
+              hooks for API/WebSocket.
+
+  samples/    Example .lad files, runnable JSON programs, I/O maps.
+
+  schema/     JSON Schema for program v1 (reference / validation aid).
+
+Typical commands (from repository root):
+
+  npm install          Install all workspace dependencies
+  npm run dev          Run server + Vite dev server concurrently
+  npm run build        Build client to client/dist
+  npm start            Run server (serves built client from Express)
+  npm test             Run server unit tests (plcEngine, etc.)
+
+
+--------------------------------------------------------------------------------
+3. SERVER ARCHITECTURE
+--------------------------------------------------------------------------------
+
+File: server/src/index.js
+
+  • Express app with CORS and JSON body parser (size limit ~512kb).
+  • Single global plcEngine instance (createPlcEngine from plcEngine.js).
+  • HTTP routes under /api/* (see section 6).
+  • WebSocket server on the same HTTP server; periodic scan broadcasts "tick"
+    messages with state and timing.
+  • Static /samples → project samples/ directory.
+  • In production-style mode, static files from client/dist.
+
+Environment: server/.env (optional), see server/.env.example — e.g. PORT
+(default 3847).
+
+
+--------------------------------------------------------------------------------
+4. PLC ENGINE (SCAN SEMANTICS)
+--------------------------------------------------------------------------------
+
+File: server/src/plcEngine.js
+
+The engine maintains:
+
+  • PROGRAM: schemaVersion, scanMs (20–2000 ms), optional meta, rungs[].
+  • STATE: flat object mixing boolean bits (I*, Q*, M*) and 16-bit-style
+    integer words (MW0, MW1, …) as JavaScript numbers, plus internal keys
+    for timers/counters (__ton_*, __ctu_*).
+
+Address normalization:
+
+  • Bits: I0, I0_0 (IEC I0.0 as dot → underscore), Q*, M*.
+  • Words: MW<number> (case-insensitive input normalized).
+
+Rung evaluation (high level):
+
+  • Rungs execute in array order each scan.
+  • For standard coils: parallel branches OR together; within a branch,
+    contacts AND (series). Empty contact list = branch always true.
+  • coilType determines what the rung does:
+
+      out    — output = condition (normal coil)
+      set    — if condition, output bit := true (latch set)
+      reset  — if condition, output bit := false
+      ton    — on-delay timer: enable network accumulates time; done bit
+               when elapsed >= preset (ms)
+      ctu    — counter: CU path with rising edge increments; R path resets;
+               done bit when count >= preset
+      math   — ADD / SUB / MUL / DIV into a destination MW*
+      move   — copy constant or MW source into destination MW*
+
+Contacts:
+
+  • Bit contact: { address, nc } — NO vs NC.
+  • Compare contact: { op, a, b | bConst } with op in EQ, NE, LT, LE, GT, GE;
+    operands can be MW* or integer literals (see engine for details).
+
+Process image is built from addresses referenced in the program — no fixed
+block of I0–I7 unless your ladder uses them.
+
+Exports: createPlcEngine, normalizeAddress, normalizeWordAddress (and internal
+validation used by setProgram).
+
+
+--------------------------------------------------------------------------------
+5. CLIENT ARCHITECTURE
+--------------------------------------------------------------------------------
+
+Stack: React 18+, Vite, CSS design tokens under client/src/design-system/.
+
+Major areas:
+
+  App.jsx
+    Tabbed shell: Simulator | Designer | Test. WebSocket + REST integration
+    (program load, apply, inputs, reset, samples).
+
+  Simulator tab
+    Process image / I-O toggles driven by live state; connection status;
+    optional JSON program editor for power users.
+
+  Designer tab (LadderDesigner.jsx + designer.css)
+    Figma-inspired layout:
+      • Sticky horizontal toolbar: project name, new/sync, add rung, quick
+        contact tools, save/restore browser draft, apply to PLC, scan ms,
+        filter, import/export, test bench shortcuts.
+      • Continuous scrollable canvas with dot grid: all rungs on one sheet.
+      • Left gutter per rung: click to select the rung.
+      • Interactive ladder SVG (LadderRungSvg.jsx): click contacts, compare
+        boxes, coil, CTU block, math/MOVE regions to select.
+      • Right properties dock: edit selection (rung metadata, contacts,
+        outputs, timer/counter/math fields, branches).
+    LocalStorage key for draft autosave (see LadderDesigner source).
+
+  Ladder rendering
+    iecSymbols.jsx — SVG primitives (NO/NC contacts, coils, compare box, etc.)
+    LadderRungSvg.jsx — layout for series/parallel, TON, CTU, math/move.
+    ladderDiagram.js / compareEval.js — client-side “conducting” hints for
+    highlighting (mirrors engine rules for display).
+
+  programFormat.js
+    Parse/import: JSON (including wrapped canonical), PLCopen-style LD XML
+    subset, .lad text.
+    Export: .plcprog.json (wrapped), .ld.xml, .lad.
+
+  Test tab (TestEnvironment + test scenario JSON)
+    Steps: set inputs, wait N scans, expect bit values; failure messages with
+    step/address/expected vs actual.
+
+  testenv/programAddresses.js
+    Collects I/Q/M/MW from a program for “open test bench” starter templates.
+
+
+--------------------------------------------------------------------------------
+6. HTTP API (SUMMARY)
+--------------------------------------------------------------------------------
+
+  GET  /api/health          Health check
+  GET  /api/program         Current program JSON
+  PUT  /api/program         Replace program (body = program object)
+  GET  /api/state           Snapshot of process state
+  POST /api/input           Body: { address, value } — only I* writable
+  POST /api/reset-outputs   Clear Q* and M* bits, MW* words, internal timer/
+                            counter accumulators per engine rules
+
+WebSocket: on connect, server may send hello; repeated tick with state and
+scanMs; program after program updates.
+
+
+--------------------------------------------------------------------------------
+7. PROGRAM JSON (CONCEPTUAL SHAPE)
+--------------------------------------------------------------------------------
+
+Top level:
+
+  {
+    "schemaVersion": 1,
+    "scanMs": 100,
+    "meta": { "name": "..." },
+    "rungs": [ ... ]
+  }
+
+Each rung (typical boolean ladder):
+
+  {
+    "id": "R1",
+    "output": "Q0",
+    "coilType": "out",
+    "comment": "",
+    "contacts": [ { "address": "I0", "nc": false } ]
+  }
+
+Parallel branches (OR):
+
+  "branches": [
+    { "contacts": [ ... ] },
+    { "contacts": [ ... ] }
+  ]
+
+When branches exist, top-level contacts may be omitted in favor of branches.
+
+Specialized rungs use additional fields (timerId, preset, counterId,
+cuBranches, rBranches, dest, inA, inB, op, srcConst, etc.) — see plcEngine.js
+validateRung and samples.
+
+
+--------------------------------------------------------------------------------
+8. IMPORT / EXPORT & CANONICAL WRAPPER
+--------------------------------------------------------------------------------
+
+Preferred archive format on export is often a wrapper:
+
+  {
+    "format": "plc-simulator-program-v1",
+    "program": { ... actual program ... }
+  }
+
+The parser accepts both raw program objects and wrapped ones. PLCopen XML and
+.lad exports are subsets for tooling; always verify in the target PLC IDE.
+
+
+--------------------------------------------------------------------------------
+9. SAMPLES
+--------------------------------------------------------------------------------
+
+See samples/README.md. Notable files:
+
+  • elevator_5stop.program.v1.json — multi-rung demo (E-stop, lamp, reset,
+    floor indicators) loadable in UI or via API.
+  • elevator_5stop.io-map.json — human-readable tag → address map.
+  • simple_led.lad / elevator_5stop.lad — ASCII ladder documentation /
+    interchange examples.
+
+Server exposes them at /samples/... when running.
+
+
+--------------------------------------------------------------------------------
+10. TESTING
+--------------------------------------------------------------------------------
+
+Server tests (Node test runner): server/test/plcEngine.test.js — address
+normalization, sample program behavior, empty default program, compare/MOVE,
+TON timing, etc.
+
+Run: npm test (from root) or npm run test -w server
+
+
+--------------------------------------------------------------------------------
+11. ENVIRONMENT & PORTS (DEVELOPMENT)
+--------------------------------------------------------------------------------
+
+Default dev setup:
+
+  • API + WebSocket: http://localhost:3847
+  • Vite dev server: http://localhost:5173 (proxies /api to server)
+
+Client env: client/.env.development, client/.env.example, client/.env.production
+for VITE_API_ORIGIN, VITE_WS_URL, proxy target, etc.
+
+
+--------------------------------------------------------------------------------
+12. LIMITATIONS & EXPECTATIONS
+--------------------------------------------------------------------------------
+
+  • This is a teaching / simulation / interchange tool, not a certified PLC
+    runtime. Vendor PLCs differ in scan model, I/O modules, timers, safety,
+    and instruction semantics.
+  • Same-scan ordering: outputs at the bottom of the program see inputs and
+    internal bits as updated earlier in the same scan — ordering matters, as
+    on many real controllers.
+  • Large programs: the designer uses a scrollable canvas and filtering; very
+    large rung counts may need further virtualization for optimal UI performance.
+  • JSON body limit (512kb) on PUT /api/program — huge programs may need
+    another delivery path or raised limits.
+
+
+--------------------------------------------------------------------------------
+13. KEY FILES QUICK REFERENCE
+--------------------------------------------------------------------------------
+
+  server/src/index.js       HTTP + WebSocket + static
+  server/src/plcEngine.js   Ladder execution model
+  client/src/App.jsx        Main app, tabs, PLC connection
+  client/src/designer/LadderDesigner.jsx
+  client/src/ladder/LadderRungSvg.jsx
+  client/src/ladder/programFormat.js
+  client/src/ladder/iecSymbols.jsx
+  schema/program.v1.schema.json
+
+
+================================================================================
+  End of PROJECT_OVERVIEW.txt
+================================================================================
