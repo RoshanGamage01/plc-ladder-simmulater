@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../design-system/index.js";
 import { LadderRungSvg } from "../ladder/LadderRungSvg.jsx";
 import {
@@ -9,6 +10,7 @@ import {
   downloadBlob,
 } from "../ladder/programFormat.js";
 import { buildDiagramTestTemplate } from "../testenv/programAddresses.js";
+import { rungUsesAddress } from "../studio/rungAddressUsage.js";
 import { isCompareContact } from "../ladder/compareEval.js";
 import "../ladder/ladder-iec.css";
 import "./designer.css";
@@ -117,12 +119,30 @@ function newRung(index) {
   };
 }
 
-export function LadderDesigner({ program, state, connected, onApplyProgram, onSyncRequest, onOpenTestBench }) {
+export function LadderDesigner({
+  program,
+  state,
+  visualState,
+  connected,
+  onApplyProgram,
+  onSyncRequest,
+  onOpenTestBench,
+  toolbarPortal = null,
+  dockPortal = null,
+  studioChrome = false,
+  highlightAddress = "",
+  suppressInlineDock = false,
+}) {
+  const ladderState = visualState ?? state;
   const [draft, setDraft] = useState(null);
   const [importError, setImportError] = useState(null);
   const [rungFilter, setRungFilter] = useState("");
   const [saveBanner, setSaveBanner] = useState(null);
   const [selection, setSelection] = useState(null);
+  const [canvasZoom, setCanvasZoom] = useState(1);
+  const [canvasPan, setCanvasPan] = useState({ x: 0, y: 0 });
+  const spacePanRef = useRef(false);
+  const panDragRef = useRef(null);
   const fileRef = useRef(null);
   const saveTimerRef = useRef(null);
 
@@ -155,6 +175,30 @@ export function LadderDesigner({ program, state, connected, onApplyProgram, onSy
     const t = setTimeout(() => setSaveBanner(null), 2200);
     return () => clearTimeout(t);
   }, [saveBanner]);
+
+  useEffect(() => {
+    if (!studioChrome) return;
+    const onKey = (e) => {
+      if (e.code !== "Space" || e.target?.closest?.("input, textarea, select")) return;
+      if (e.type === "keydown") spacePanRef.current = true;
+      if (e.type === "keyup") spacePanRef.current = false;
+    };
+    const onFit = (e) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        setCanvasZoom(1);
+        setCanvasPan({ x: 0, y: 0 });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("keydown", onFit);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("keydown", onFit);
+    };
+  }, [studioChrome]);
 
   const syncFromLive = useCallback(() => {
     setImportError(null);
@@ -458,6 +502,61 @@ export function LadderDesigner({ program, state, connected, onApplyProgram, onSy
       return { ...d, rungs };
     });
   };
+
+  const paletteApiRef = useRef({});
+  paletteApiRef.current = { toolTarget, addContact, addCuContact, addRContact };
+
+  useEffect(() => {
+    const onPalette = (ev) => {
+      const kind = ev.detail?.kind;
+      if (!kind) return;
+      const { toolTarget: tt, addContact: ac, addCuContact: acu, addRContact: ar } = paletteApiRef.current;
+      if (!tt) return;
+      if (tt.mode === "ladder") {
+        if (kind === "NO") ac(tt.rungIndex, tt.branch, bitContact(false));
+        if (kind === "NC") ac(tt.rungIndex, tt.branch, bitContact(true));
+        if (kind === "CMP") ac(tt.rungIndex, tt.branch, cmpContact());
+      }
+      if (tt.mode === "cu") {
+        if (kind === "NO") acu(tt.rungIndex, bitContact(false));
+        if (kind === "NC") acu(tt.rungIndex, bitContact(true));
+        if (kind === "CMP") acu(tt.rungIndex, cmpContact());
+      }
+      if (tt.mode === "r") {
+        if (kind === "NO") ar(tt.rungIndex, bitContact(false));
+        if (kind === "NC") ar(tt.rungIndex, bitContact(true));
+      }
+    };
+    window.addEventListener("plc-studio-palette-add", onPalette);
+    return () => window.removeEventListener("plc-studio-palette-add", onPalette);
+  }, []);
+
+  useEffect(() => {
+    const onInsert = (ev) => {
+      const rungs = ev.detail?.rungs;
+      if (!Array.isArray(rungs) || rungs.length === 0) return;
+      setDraft((d) => {
+        const base = (d.rungs || []).length;
+        const normalized = rungs.map((r, i) => ({
+          ...r,
+          id: r.id || `R${base + i + 1}`,
+        }));
+        return { ...d, rungs: [...(d.rungs || []), ...normalized] };
+      });
+    };
+    window.addEventListener("plc-studio-insert-rungs", onInsert);
+    return () => window.removeEventListener("plc-studio-insert-rungs", onInsert);
+  }, []);
+
+  useEffect(() => {
+    const onScan = (ev) => {
+      const n = Number(ev.detail?.scanMs);
+      if (!Number.isFinite(n) || n < 20 || n > 2000) return;
+      setDraft((d) => ({ ...d, scanMs: n }));
+    };
+    window.addEventListener("plc-studio-set-scan-ms", onScan);
+    return () => window.removeEventListener("plc-studio-set-scan-ms", onScan);
+  }, []);
 
   const handleImport = (e) => {
     const f = e.target.files?.[0];
@@ -978,9 +1077,8 @@ export function LadderDesigner({ program, state, connected, onApplyProgram, onSy
     );
   };
 
-  return (
-    <div className="designer designer-studio">
-      <header className="designer-toolbar">
+  const toolbarEl = (
+    <header className={`designer-toolbar${studioChrome ? " designer-toolbar--studio-portal" : ""}`.trim()}>
         <div className="designer-toolbar__group">
           <label className="designer-toolbar__project">
             <span className="designer-toolbar__label">Project</span>
@@ -1111,6 +1209,17 @@ export function LadderDesigner({ program, state, connected, onApplyProgram, onSy
           </Button>
         </div>
       </header>
+  );
+
+  const dockEl = (
+    <aside className={`designer-dock${studioChrome ? " designer-dock--studio-portal" : ""}`.trim()} onClick={(e) => e.stopPropagation()}>
+      {renderDock()}
+    </aside>
+  );
+
+  return (
+    <div className={`designer designer-studio${studioChrome ? " designer-studio--chrome" : ""}`.trim()}>
+      {toolbarPortal ? createPortal(toolbarEl, toolbarPortal) : studioChrome ? null : toolbarEl}
 
       {importError && (
         <div className="designer__alert designer__alert--error designer-studio__alert" role="alert">
@@ -1123,65 +1232,128 @@ export function LadderDesigner({ program, state, connected, onApplyProgram, onSy
         </p>
       )}
 
-      <div className="designer-studio__main">
-        <div className="designer-canvas" onClick={() => setSelection(null)} role="presentation">
-          {(!draft.rungs || draft.rungs.length === 0) && (
-            <div className="designer-canvas__empty">
-              <p className="designer-canvas__empty-title">Empty canvas</p>
-              <p className="designer-canvas__empty-text">Add a rung from the toolbar or import a program.</p>
-              <Button type="button" onClick={addRung}>
-                Add first rung
-              </Button>
+      <div className={`designer-studio__main${dockPortal ? " designer-studio__main--solo" : ""}`.trim()}>
+        <div
+          className={`designer-canvas${studioChrome ? " designer-canvas--studio" : ""}`.trim()}
+          onClick={() => setSelection(null)}
+          role="presentation"
+          onWheel={(e) => {
+            if (!studioChrome) return;
+            e.preventDefault();
+            const dz = -e.deltaY * 0.0015;
+            setCanvasZoom((z) => Math.min(2.25, Math.max(0.35, z + dz)));
+          }}
+          onMouseDown={(e) => {
+            if (!studioChrome) return;
+            if (e.button === 1 || (e.button === 0 && spacePanRef.current)) {
+              e.preventDefault();
+              panDragRef.current = { sx: e.clientX, sy: e.clientY, ox: canvasPan.x, oy: canvasPan.y };
+            }
+          }}
+          onMouseMove={(e) => {
+            if (!studioChrome || !panDragRef.current) return;
+            const { sx, sy, ox, oy } = panDragRef.current;
+            setCanvasPan({ x: ox + e.clientX - sx, y: oy + e.clientY - sy });
+          }}
+          onMouseUp={() => {
+            panDragRef.current = null;
+          }}
+          onMouseLeave={() => {
+            panDragRef.current = null;
+          }}
+        >
+          {studioChrome && (
+            <div className="designer-canvas__zoom-bar" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="designer-canvas__zoom-btn" onClick={() => setCanvasZoom((z) => Math.min(2.25, z + 0.15))} title="Zoom in">
+                +
+              </button>
+              <button type="button" className="designer-canvas__zoom-btn" onClick={() => setCanvasZoom((z) => Math.max(0.35, z - 0.15))} title="Zoom out">
+                −
+              </button>
+              <button
+                type="button"
+                className="designer-canvas__zoom-btn designer-canvas__zoom-btn--text"
+                onClick={() => {
+                  setCanvasZoom(1);
+                  setCanvasPan({ x: 0, y: 0 });
+                }}
+                title="Fit (Ctrl+Shift+F)"
+              >
+                Fit
+              </button>
             </div>
           )}
-          {filteredRungIndices.map((ri) => {
-            const rung = draft.rungs[ri];
-            const rungSelected = selection?.kind === "rung" && selection.rungIndex === ri;
-            return (
-              <div
-                key={rung.id + ri}
-                className={`designer-canvas__row${rungSelected ? " designer-canvas__row--selected" : ""}`}
-                onClick={(e) => e.stopPropagation()}
-                role="group"
-                aria-label={`Rung ${rung.id}`}
-              >
-                <button
-                  type="button"
-                  className={`designer-canvas__gutter${rungSelected ? " designer-canvas__gutter--selected" : ""}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelection({ kind: "rung", rungIndex: ri });
-                  }}
-                  title="Select rung"
-                >
-                  <span className="designer-canvas__gutter-id">{rung.id}</span>
-                </button>
-                <div className="designer-canvas__diagram">
-                  <LadderRungSvg
-                    rung={rung}
-                    state={state}
-                    width={960}
-                    interactive
-                    rungIndex={ri}
-                    selected={selection}
-                    onSelectElement={(detail) => {
-                      setSelection({ rungIndex: ri, ...detail });
-                    }}
-                  />
-                </div>
+          <div
+            className={studioChrome ? "designer-canvas__viewport" : undefined}
+            style={
+              studioChrome
+                ? { transform: `translate(${canvasPan.x}px, ${canvasPan.y}px) scale(${canvasZoom})`, transformOrigin: "0 0" }
+                : undefined
+            }
+          >
+            {(!draft.rungs || draft.rungs.length === 0) && (
+              <div className="designer-canvas__empty">
+                <p className="designer-canvas__empty-title">Empty canvas</p>
+                <p className="designer-canvas__empty-text">Add a rung from the toolbar or import a program.</p>
+                <Button type="button" onClick={addRung}>
+                  Add first rung
+                </Button>
               </div>
-            );
-          })}
+            )}
+            {filteredRungIndices.map((ri) => {
+              const rung = draft.rungs[ri];
+              const rungSelected = selection?.kind === "rung" && selection.rungIndex === ri;
+              return (
+                <div
+                  key={rung.id + ri}
+                  className={`designer-canvas__row${rungSelected ? " designer-canvas__row--selected" : ""}${
+                    highlightAddress && rungUsesAddress(rung, highlightAddress) ? " designer-canvas__row--tag-hl" : ""
+                  }`.trim()}
+                  onClick={(e) => e.stopPropagation()}
+                  role="group"
+                  aria-label={`Rung ${rung.id}`}
+                >
+                  <button
+                    type="button"
+                    className={`designer-canvas__gutter${rungSelected ? " designer-canvas__gutter--selected" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelection({ kind: "rung", rungIndex: ri });
+                    }}
+                    title="Select rung"
+                  >
+                    <span className="designer-canvas__gutter-id">{rung.id}</span>
+                  </button>
+                  <div className="designer-canvas__diagram">
+                    <LadderRungSvg
+                      rung={rung}
+                      state={ladderState}
+                      width={960}
+                      interactive
+                      rungIndex={ri}
+                      selected={selection}
+                      onSelectElement={(detail) => {
+                        setSelection({ rungIndex: ri, ...detail });
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        <aside className="designer-dock" onClick={(e) => e.stopPropagation()}>
-          {renderDock()}
-        </aside>
+        {!dockPortal && !suppressInlineDock && dockEl}
       </div>
 
-      <p className="designer-studio__foot">
-        Continuous canvas · select rungs on the left strip · edit elements in the properties panel. JSON / PLCopen / .lad are interchange subsets.
-      </p>
+      {dockPortal ? createPortal(dockEl, dockPortal) : null}
+
+      {!studioChrome && (
+        <p className="designer-studio__foot">
+          Continuous canvas · select rungs on the left strip · edit elements in the properties panel. JSON / PLCopen / .lad are interchange
+          subsets.
+        </p>
+      )}
     </div>
   );
 }

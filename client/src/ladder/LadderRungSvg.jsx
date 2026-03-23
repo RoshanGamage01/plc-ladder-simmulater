@@ -190,12 +190,14 @@ function RungSeriesParallelSvg({ rung, state, width, interactive, rungIndex, sel
     parts.push(
       <line
         key="or-bus"
+        className={`ladder-wire ${rungHot ? "ladder-wire--hot" : "ladder-wire--cold"}`.trim()}
         x1={mergeStubX}
         y1={ys[0]}
         x2={mergeStubX}
         y2={ys[ys.length - 1]}
         stroke={ladderWireColor(rungHot)}
-        strokeWidth="2"
+        strokeWidth="2.5"
+        strokeLinecap="round"
       />,
     );
   }
